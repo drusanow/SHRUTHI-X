@@ -1,0 +1,31 @@
+Raw digital output of the new firmware (captured from the AVR simulator), BEFORE the Polivoks filter/VCA.
+Note E2 (~82 Hz). Each clip 0.6 s.
+
+ 0.00s  morph_0
+ 0.49s  morph_32
+ 0.99s  morph_63
+ 1.48s  morph_96
+ 1.98s  morph_127
+ 2.47s  synsaw_10
+ 2.96s  synsaw_50
+ 3.46s  synsaw_110
+ 3.95s  synsqr_10
+ 4.44s  synsqr_50
+ 4.94s  synsqr_110
+ 5.43s  sinfld_0
+ 5.93s  sinfld_30
+ 6.42s  sinfld_80
+ 6.91s  sinfld_127
+ 7.41s  3saw_16
+ 7.90s  3saw_36
+ 8.39s  3saw_76
+ 8.89s  3sqr_44
+ 9.38s  3sqr_76
+ 9.88s  vosim_10
+10.37s  vosim_50
+10.86s  vosim_100
+11.36s  fx_dry
+11.85s  fx_fold20
+12.22s  fx_fold50
+12.60s  fx_drive20
+12.97s  fx_drive63

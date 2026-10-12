@@ -1,0 +1,16 @@
+S glitches=0 min_sp=1091
+A glitches=0 min_sp=1091
+B60 glitches=0 min_sp=1072
+B84 glitches=0 min_sp=1072
+G glitches=0 min_sp=106f
+H glitches=0 min_sp=108b
+I glitches=0 min_sp=1091
+J glitches=0 min_sp=1091
+K glitches=0 min_sp=1071
+L glitches=0 min_sp=108b
+Kd glitches=0 min_sp=106f
+M glitches=2100 min_sp=1086
+C glitches=1828 min_sp=1084
+D glitches=4022 min_sp=106f
+E glitches=0 min_sp=1091
+F glitches=5812 min_sp=1071

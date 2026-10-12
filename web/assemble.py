@@ -1,0 +1,10 @@
+import re
+strip = lambda s: re.sub(r'^export ', '', s, flags=re.M)
+core = strip(open('shruthi-core.js').read())
+model = strip(open('pwm-model.js').read()).replace('const F_CPU = 20e6;\n', '')
+engine = '\n'.join([open('avr8js.iife.js').read(), core, model, open('engine.js').read()])
+assert '</script' not in engine.lower()
+page = open('index.src.html').read()
+page = page.replace('/*ENGINE*/', engine).replace('/*FWNEW*/', open('fw_new.hex').read()).replace('/*FWMAIN*/', open('fw_main.hex').read())
+open('shruthi-bench.html', 'w').write(page)
+print(len(page))

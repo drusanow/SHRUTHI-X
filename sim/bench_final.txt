@@ -1,0 +1,17 @@
+block 40 progress 16 budget/block 20480
+saw         worst   2548  avg   2234  = 64 cyc/sample
+square      worst   3288  avg   2901  = 82 cyc/sample
+csaw        worst   2802  avg   2391  = 70 cyc/sample
+pad         worst   3139  avg   3139  = 78 cyc/sample
+fm          worst   4094  avg   4094  = 102 cyc/sample
+fmfb        worst   4098  avg   4098  = 102 cyc/sample
+vowel       worst   4440  avg   4125  = 111 cyc/sample
+hpzpulse    worst   4968  avg   3900  = 124 cyc/sample
+wavetable1  worst   4640  avg   4640  = 116 cyc/sample
+MORPH       worst   4310  avg   3101  = 108 cyc/sample
+SYNSAW      worst   4552  avg   3977  = 114 cyc/sample
+SYNSQR      worst   4626  avg   3764  = 116 cyc/sample
+SINFLD      worst   3612  avg   3612  = 90 cyc/sample
+3SAW        worst   3305  avg   3247  = 83 cyc/sample
+3SQR        worst   2947  avg   2889  = 74 cyc/sample
+VOSIM       worst   2931  avg   2927  = 73 cyc/sample

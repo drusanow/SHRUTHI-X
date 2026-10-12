@@ -1,0 +1,614 @@
+<title>Shruthi Fast-PWM Bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=VT323&display=swap">
+<style>
+/* Layout: the synth's front panel on the left, a measurement bench on the right; stacks to one column on phones. */
+:root {
+  --bg: #e9eef0;
+  --surface: #f7f9fa;
+  --fg: #142026;
+  --muted: #56656c;
+  --line: #c6d1d6;
+  --accent: #0f7f93;
+  --stock: #c46a12;
+  --fast: #0f7f93;
+  --warn: #b3261e;
+  --panel: #14181b;
+  --panel-2: #1d2327;
+  --panel-ink: #d7e0e4;
+  --panel-dim: #7f8d94;
+  --lcd-bg: #9fbf3b;
+  --lcd-ink: #1e2a0c;
+  --lcd-ghost: rgba(30, 42, 12, 0.08);
+  --led-off: #3a1c1c;
+  --led-on: #ff4a3d;
+  --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-lcd: "VT323", "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1315; --surface: #151c1f; --fg: #e3eaed; --muted: #92a2a9; --line: #2a353a;
+    --accent: #3fb7cb; --stock: #f0a04b; --fast: #3fb7cb; --warn: #ff8a80;
+    --panel: #0a0d0f; --panel-2: #161c20; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1315; --surface: #151c1f; --fg: #e3eaed; --muted: #92a2a9; --line: #2a353a;
+  --accent: #3fb7cb; --stock: #f0a04b; --fast: #3fb7cb; --warn: #ff8a80;
+  --panel: #0a0d0f; --panel-2: #161c20; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+.page { max-width: 1240px; margin: 0 auto; padding-inline: 20px; padding-block: 24px 48px; display: grid; gap: 22px; }
+header.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 4.4vw, 44px); line-height: 1; margin: 0; letter-spacing: 0.01em; text-wrap: balance; }
+.lede { margin: 6px 0 0; color: var(--muted); max-width: 70ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { font-family: var(--font-data); font-size: 12px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--surface); font-variant-numeric: tabular-nums; }
+.chip.ok { color: var(--accent); border-color: var(--accent); }
+.chip.bad { color: var(--warn); border-color: var(--warn); }
+button { font: inherit; cursor: pointer; }
+.btn { font-family: var(--font-display); font-weight: 600; font-size: 16px; letter-spacing: 0.04em; text-transform: uppercase; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--surface); }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn:focus-visible, .sw:focus-visible, .key:focus-visible, .enc button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.grid { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 22px; align-items: start; }
+@media (max-width: 980px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Front panel */
+.panel { background: var(--panel); color: var(--panel-ink); border-radius: 10px; padding: 20px; display: grid; gap: 18px; box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 30px rgba(0,0,0,0.18); }
+.panel .brand { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; }
+.panel .brand b { font-size: 22px; font-weight: 700; color: #fff; }
+.panel .brand span { font-size: 13px; color: var(--panel-dim); }
+.lcd-wrap { background: #0b0e10; border-radius: 6px; padding: 10px; }
+#lcd { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 3.1; image-rendering: pixelated; border-radius: 3px; background: var(--lcd-bg); }
+.row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.switches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.swlabel { min-height: 2.3em; }
+.swcol { display: grid; justify-items: center; gap: 6px; }
+.led { width: 10px; height: 10px; border-radius: 50%; background: var(--led-off); transition: background 60ms linear, box-shadow 60ms linear; }
+.led.on { background: var(--led-on); box-shadow: 0 0 8px var(--led-on); }
+.sw { width: 100%; max-width: 64px; aspect-ratio: 1.6; border-radius: 6px; border: 1px solid #000; background: linear-gradient(#2c3439, #1b2125); color: var(--panel-ink); box-shadow: 0 2px 0 #000; touch-action: none; }
+.sw:active, .sw.down { transform: translateY(1px); box-shadow: 0 1px 0 #000; background: #12171a; }
+.swlabel { font-family: var(--font-display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); text-align: center; line-height: 1.1; }
+.controls-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
+@media (max-width: 520px) { .controls-row { grid-template-columns: minmax(0, 1fr); } }
+.enc { display: grid; justify-items: center; gap: 6px; }
+.enc .knob { width: 78px; height: 78px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #4a565c, #1a2024 70%); border: 2px solid #000; position: relative; touch-action: none; cursor: grab; }
+.enc .knob::after { content: ""; position: absolute; left: 50%; top: 8px; width: 3px; height: 16px; margin-left: -1.5px; background: #dfe7ea; border-radius: 2px; transform-origin: 1.5px 31px; transform: rotate(var(--rot, 0deg)); }
+.enc .btns { display: flex; gap: 6px; }
+.enc button { font-family: var(--font-data); font-size: 13px; padding: 4px 9px; border-radius: 5px; border: 1px solid #000; background: var(--panel-2); color: var(--panel-ink); }
+.pots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.pot { display: grid; gap: 2px; }
+.pot label { font-family: var(--font-display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); display: flex; justify-content: space-between; }
+.pot label output { font-family: var(--font-data); color: var(--panel-ink); letter-spacing: 0; }
+.pot input { width: 100%; accent-color: #9fbf3b; }
+
+.kbd { display: grid; gap: 8px; }
+.kbdhead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; font-family: var(--font-display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); }
+.kbdhead button { font-family: var(--font-data); font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #000; background: var(--panel-2); color: var(--panel-ink); }
+.keys { position: relative; height: 96px; display: flex; touch-action: none; user-select: none; }
+.key { flex: 1 1 0; min-width: 0; border: 1px solid #000; border-radius: 0 0 5px 5px; background: #e9ecec; display: flex; align-items: end; justify-content: center; padding-bottom: 4px; font-family: var(--font-data); font-size: 10px; color: #6c767a; }
+.key.black { position: absolute; height: 58%; z-index: 2; background: #101315; color: #8a9499; border-radius: 0 0 4px 4px; }
+.key.down { background: #9fbf3b; color: #1e2a0c; }
+.key.black.down { background: #6f8a1f; }
+
+/* Bench */
+.bench { display: grid; gap: 18px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+.card h2 { font-family: var(--font-display); font-weight: 700; font-size: 24px; margin: 0; letter-spacing: 0.01em; }
+.card h3 { font-family: var(--font-display); font-weight: 600; font-size: 15px; margin: 0; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.card p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.presets button { font-family: var(--font-body); font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.presets button:hover { border-color: var(--accent); color: var(--accent); }
+.field { display: grid; gap: 4px; }
+.field label { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.field output { font-family: var(--font-data); color: var(--fg); }
+.field input[type=range] { width: 100%; accent-color: var(--accent); }
+.progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.progress > div { height: 100%; width: 0; background: var(--accent); transition: width 120ms linear; }
+.chart-wrap { overflow-x: auto; }
+#spec { display: block; width: 100%; min-width: 320px; height: 260px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 520px) { .metrics { grid-template-columns: minmax(0, 1fr); } }
+.metric { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; }
+.metric .k { font-size: 12px; color: var(--muted); }
+.metric .v { font-family: var(--font-data); font-size: 22px; font-variant-numeric: tabular-nums; }
+.metric.stock .v { color: var(--stock); }
+.metric.fast .v { color: var(--fast); }
+.players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.players button { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); text-align: left; display: grid; gap: 1px; }
+.players button b { font-family: var(--font-display); font-size: 16px; letter-spacing: 0.03em; }
+.players button span { font-size: 12px; color: var(--muted); }
+.players button.stock b { color: var(--stock); }
+.players button.fast b { color: var(--fast); }
+.players button.playing { border-color: var(--accent); }
+table.ref { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+table.ref th, table.ref td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.ref th:first-child, table.ref td:first-child { text-align: left; }
+table.ref th { font-weight: 500; color: var(--muted); font-size: 12px; }
+table.ref td { font-family: var(--font-data); }
+.note { font-size: 13px; color: var(--muted); }
+.err { color: var(--warn); font-size: 14px; }
+kbd { font-family: var(--font-data); font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--surface); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Shruthi Fast-PWM Bench</h1>
+      <p class="lede">The fast-PWM build of your YAM + Braids-modes firmware, running on an emulated ATmega644p at 20&nbsp;MHz. Play it from the panel and keyboard, then compare its 78&nbsp;kHz PWM carrier against the stock 39&nbsp;kHz one.</p>
+    </div>
+    <div class="chips">
+      <span class="chip" id="chip-fw">Loading firmware…</span>
+      <span class="chip" id="chip-speed">Emulator —</span>
+      <span class="chip" id="chip-audio">Audio off</span>
+      <button class="btn" id="btn-sound" type="button">Sound on</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-label="Shruthi front panel">
+      <div class="brand"><b>Shruthi-1</b><span>YAM 0.05 · Braids modes · fast PWM</span></div>
+      <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
+
+      <div class="switches" id="switches"></div>
+
+      <div class="controls-row">
+        <div class="enc">
+          <div class="knob" id="knob" title="Drag or scroll to turn; click to press" role="slider" aria-label="Encoder" tabindex="0" aria-valuetext="encoder"></div>
+          <div class="btns">
+            <button type="button" id="enc-l" aria-label="Turn encoder left">◀</button>
+            <button type="button" id="enc-c" aria-label="Press encoder">push</button>
+            <button type="button" id="enc-r" aria-label="Turn encoder right">▶</button>
+          </div>
+        </div>
+        <div class="pots" id="pots"></div>
+      </div>
+
+      <div class="kbd">
+        <div class="kbdhead">
+          <span>Keyboard · keys <kbd>A</kbd>–<kbd>K</kbd>, <kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd> for sharps</span>
+          <span><button type="button" id="oct-dn">oct −</button> <output id="oct">C2</output> <button type="button" id="oct-up">oct +</button></span>
+        </div>
+        <div class="keys" id="keys"></div>
+      </div>
+    </section>
+
+    <div class="bench">
+      <section class="card">
+        <h2>Start from a sound</h2>
+        <p class="muted">Each button sends the patch over MIDI (NRPN), the same way an editor would. Then hold a key. The emulator plays the oscillator signal; the browser stands in for the Polivoks filter and VCA, driven by the firmware's own cutoff, resonance and VCA control voltages.</p>
+        <div class="presets" id="presets"></div>
+        <p class="err" id="err" hidden></p>
+      </section>
+
+      <section class="card">
+        <h2>Stock carrier vs fast carrier</h2>
+        <p class="muted">Renders the current patch on both builds (stock = your main release, 39.2&nbsp;kHz phase-correct PWM; fast = this build, 78.4&nbsp;kHz fast PWM with timing correction), then models the PWM pin through a 2-pole low-pass at the cutoff below plus a 20&nbsp;kHz output pole.</p>
+        <div class="field">
+          <label for="cut">Filter cutoff for the analog model <output id="cut-out">20.0 kHz</output></label>
+          <input type="range" id="cut" min="2000" max="20000" step="500" value="20000">
+        </div>
+        <div class="row">
+          <button class="btn" type="button" id="btn-ab">Render both builds</button>
+          <span class="note" id="ab-status">Uses the note you last played (A2 if none). Takes a few seconds.</span>
+        </div>
+        <div class="progress" aria-hidden="true"><div id="ab-prog"></div></div>
+        <div class="chart-wrap"><canvas id="spec" width="1200" height="520" aria-label="Output spectrum 0 to 100 kHz"></canvas></div>
+        <div class="legend"><span><i style="background: var(--stock)"></i>Stock (39.2 kHz PWM)</span><span><i style="background: var(--fast)"></i>Fast (78.4 kHz PWM)</span><span>Shaded: audible band</span></div>
+        <p class="note">Both traces keep a bump around 39 kHz: that is the mirror image of the audio around the 39.2 kHz sample rate, which any sampled signal has. On the stock trace the PWM carrier sits on top of it.</p>
+        <div class="metrics">
+          <div class="metric stock"><span class="k">Stock: strongest component above 25 kHz</span><span class="v" id="m-stock">—</span></div>
+          <div class="metric fast"><span class="k">Fast: strongest component above 25 kHz</span><span class="v" id="m-fast">—</span></div>
+        </div>
+        <h3>Listen</h3>
+        <div class="players">
+          <button type="button" class="stock" data-play="stock.clean" disabled><b>Stock · audio interface</b><span>anti-alias filtered, 48 kHz</span></button>
+          <button type="button" class="fast" data-play="fast.clean" disabled><b>Fast · audio interface</b><span>anti-alias filtered, 48 kHz</span></button>
+          <button type="button" class="stock" data-play="stock.sampler" disabled><b>Stock · old sampler</b><span>44.1 kHz, no anti-alias filter</span></button>
+          <button type="button" class="fast" data-play="fast.sampler" disabled><b>Fast · old sampler</b><span>44.1 kHz, no anti-alias filter</span></button>
+        </div>
+        <p class="note">Through a proper audio interface both should sound the same: the carrier is above hearing either way. The difference shows up when the Shruthi feeds gear with no anti-alias filter (old samplers, some effects): the stock 39.2&nbsp;kHz carrier folds down to a whine near 4.9&nbsp;kHz.</p>
+      </section>
+
+      <section class="card">
+        <h2>Measured on a test sine</h2>
+        <p class="muted">Second-harmonic distortion from the PWM itself, same analog model with the filter wide open. Plain fast PWM shifts each pulse's centre with its width, which adds distortion; the build corrects for that one sample ahead.</p>
+        <div class="chart-wrap">
+          <table class="ref">
+            <thead><tr><th>Sine</th><th>Stock</th><th>Fast, uncorrected</th><th>Fast (this build)</th></tr></thead>
+            <tbody>
+              <tr><td>1 kHz</td><td>−56.6 dB</td><td>−34.6 dB</td><td>−65.8 dB</td></tr>
+              <tr><td>3 kHz</td><td>−37.7 dB</td><td>−25.5 dB</td><td>−41.3 dB</td></tr>
+              <tr><td>6 kHz</td><td>−26.9 dB</td><td>−21.3 dB</td><td>−26.8 dB</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">CPU cost: the correction uses about 1,150 of the 20,400 cycles per audio block. Patches that already sit at the limit (two heavy oscillators plus sub and noise) will show <b>!</b> sooner on this build than on the main release.</p>
+      </section>
+
+      <section class="card">
+        <h2>About the emulation</h2>
+        <p class="muted">The firmware is the exact .hex built for the hardware. Emulated: CPU, timers, MIDI input, LCD, front-panel shift registers, encoder and the four pots (ADC). Not emulated: the analog boards; the browser approximates the filter and VCA. If the emulator chip shows less than 100%, your browser can't keep up in real time and live sound will stutter; the comparison above still works.</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script id="engine">
+/*ENGINE*/
+</script>
+<script type="text/plain" id="fw-new">/*FWNEW*/</script>
+<script type="text/plain" id="fw-main">/*FWMAIN*/</script>
+<script type="module">
+const PATCH_ADDR = 0x8b6, PATCH_LEN = 157;      // Part::patch_ + sequencer + system settings
+const $ = (id) => document.getElementById(id);
+const errBox = $('err');
+const showError = (msg) => { errBox.textContent = msg; errBox.hidden = false; };
+
+const hexNew = document.getElementById('fw-new').textContent;
+const hexMain = document.getElementById('fw-main').textContent;
+$('chip-fw').textContent = 'Fast-PWM build loaded';
+$('chip-fw').classList.add('ok');
+
+// Start an engine in a Web Worker built from the inline engine script; if the
+// browser or host refuses workers, run the same engine on the page itself.
+const ENGINE_SRC = document.getElementById('engine').textContent;
+let workerBlocked = false;
+function startEngine(name, onMessage) {
+  return new Promise((resolve) => {
+    const fallback = () => {
+      workerBlocked = true;
+      const factory = name === 'ab' ? createAbEngine : createLiveEngine;
+      let handle = null;
+      const queue = [];
+      handle = factory((m) => setTimeout(() => onMessage(m), 0));
+      resolve({ postMessage: (m) => handle(m), terminate() {}, mainThread: true });
+    };
+    if (workerBlocked) return fallback();
+    let w;
+    try {
+      const url = URL.createObjectURL(new Blob([ENGINE_SRC], { type: 'text/javascript' }));
+      w = new Worker(url, { name });
+    } catch (e) { return fallback(); }
+    const timer = setTimeout(() => { w.terminate(); fallback(); }, 4000);
+    w.onerror = (e) => { e.preventDefault?.(); clearTimeout(timer); w.terminate(); fallback(); };
+    w.onmessage = (e) => {
+      if (e.data.type !== 'ready') return;
+      clearTimeout(timer);
+      w.onerror = (ev) => showError('Emulator error: ' + (ev.message || 'worker error'));
+      w.onmessage = (ev) => onMessage(ev.data);
+      resolve(w);
+    };
+  });
+}
+
+/* ---------- LCD ---------- */
+const lcd = $('lcd'), lg = lcd.getContext('2d');
+let lcdState = { ddram: new Uint8Array(128).fill(32), cgram: new Uint8Array(64) };
+const CELL_W = 38, CELL_H = 58, PAD_X = 16, PAD_Y = 8;
+function drawLcd() {
+  const st = getComputedStyle(document.documentElement);
+  const bg = st.getPropertyValue('--lcd-bg').trim(), ink = st.getPropertyValue('--lcd-ink').trim(), ghost = st.getPropertyValue('--lcd-ghost').trim();
+  lg.fillStyle = bg; lg.fillRect(0, 0, lcd.width, lcd.height);
+  for (let row = 0; row < 2; row++) for (let col = 0; col < 16; col++) {
+    const code = lcdState.ddram[row * 64 + col];
+    const x = PAD_X + col * CELL_W, y = PAD_Y + row * CELL_H;
+    lg.fillStyle = ghost; lg.fillRect(x, y, CELL_W - 6, CELL_H - 8);
+    if (code < 8) {
+      const px = (CELL_W - 6) / 5, py = (CELL_H - 8) / 8;
+      lg.fillStyle = ink;
+      for (let r = 0; r < 8; r++) { const bits = lcdState.cgram[code * 8 + r]; for (let c = 0; c < 5; c++) if (bits & (0x10 >> c)) lg.fillRect(x + c * px + 0.5, y + r * py + 0.5, px - 1, py - 1); }
+    } else if (code !== 32) {
+      lg.fillStyle = ink; lg.font = `${CELL_H - 6}px VT323, monospace`; lg.textBaseline = 'top'; lg.textAlign = 'center';
+      let ch = String.fromCharCode(code);
+      if (code === 0x7e) ch = '→'; else if (code === 0x7f) ch = '←'; else if (code > 0x7f) ch = '▪';
+      lg.fillText(ch, x + (CELL_W - 6) / 2, y - 2);
+    }
+  }
+}
+drawLcd();
+document.fonts?.ready.then(drawLcd);
+
+/* ---------- Switches & LEDs ---------- */
+const SWITCHES = [
+  { mask: 0x20, label: 'osc', led: 0 }, { mask: 0x10, label: 'filter', led: 1 }, { mask: 0x08, label: 'env / lfo', led: 2 },
+  { mask: 0x04, label: 'matrix', led: 3 }, { mask: 0x02, label: 'mode', led: 6 }, { mask: 0x01, label: 'load · save', led: 7 },
+];
+let swByte = 0xff;
+const ledEls = [];
+for (const s of SWITCHES) {
+  const col = document.createElement('div'); col.className = 'swcol';
+  const led = document.createElement('div'); led.className = 'led'; ledEls[s.led] = led;
+  const b = document.createElement('button'); b.className = 'sw'; b.type = 'button'; b.setAttribute('aria-label', s.label + ' switch');
+  const lab = document.createElement('div'); lab.className = 'swlabel'; lab.textContent = s.label;
+  const press = (down) => { swByte = down ? (swByte & ~s.mask) : (swByte | s.mask); b.classList.toggle('down', down); live?.postMessage({ type: 'switches', byte: swByte }); };
+  b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); press(true); });
+  b.addEventListener('pointerup', () => press(false));
+  b.addEventListener('pointercancel', () => press(false));
+  b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(true); } });
+  b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') press(false); });
+  col.append(led, b, lab); $('switches').append(col);
+}
+// LEDs 4 and 5 sit between the page LEDs; Shruthi has six page LEDs but we show the four page groups.
+function setLeds(v) { for (let i = 0; i < 8; i++) ledEls[i]?.classList.toggle('on', !!(v & (1 << i))); }
+
+/* ---------- Encoder ---------- */
+let rot = 0;
+const knob = $('knob');
+function turn(dir) { rot += dir * 18; knob.style.setProperty('--rot', rot + 'deg'); live?.postMessage({ type: 'encoder', dir }); }
+$('enc-l').onclick = () => turn(-1);
+$('enc-r').onclick = () => turn(1);
+const encPress = (down) => live?.postMessage({ type: 'click', down });
+$('enc-c').addEventListener('pointerdown', () => encPress(true));
+$('enc-c').addEventListener('pointerup', () => encPress(false));
+$('enc-c').addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); encPress(true); } });
+$('enc-c').addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') encPress(false); });
+knob.addEventListener('wheel', (e) => { e.preventDefault(); turn(e.deltaY > 0 ? 1 : -1); }, { passive: false });
+knob.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); turn(1); } if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); turn(-1); } if (e.key === 'Enter' && !e.repeat) encPress(true); });
+knob.addEventListener('keyup', (e) => { if (e.key === 'Enter') encPress(false); });
+let dragY = null, dragAcc = 0, dragMoved = false;
+knob.addEventListener('pointerdown', (e) => { knob.setPointerCapture(e.pointerId); dragY = e.clientY; dragAcc = 0; dragMoved = false; });
+knob.addEventListener('pointermove', (e) => { if (dragY === null) return; dragAcc += dragY - e.clientY; dragY = e.clientY; while (Math.abs(dragAcc) >= 14) { turn(dragAcc > 0 ? 1 : -1); dragAcc -= Math.sign(dragAcc) * 14; dragMoved = true; } });
+knob.addEventListener('pointerup', () => { if (dragY !== null && !dragMoved) { encPress(true); setTimeout(() => encPress(false), 80); } dragY = null; });
+
+/* ---------- Pots ---------- */
+for (let i = 0; i < 4; i++) {
+  const w = document.createElement('div'); w.className = 'pot';
+  w.innerHTML = `<label for="pot${i}">Pot ${i + 1}<output id="pot${i}-out">50%</output></label><input type="range" id="pot${i}" min="0" max="100" value="50">`;
+  $('pots').append(w);
+  const inp = w.querySelector('input'), out = w.querySelector('output');
+  inp.addEventListener('input', () => { out.textContent = inp.value + '%'; live?.postMessage({ type: 'pot', index: i, volts: inp.value / 20 }); });
+}
+
+/* ---------- Keyboard ---------- */
+let octave = 3, lastNote = 45;
+const held = new Set();
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15 };
+function noteOn(n) { if (held.has(n)) return; held.add(n); lastNote = n; live?.postMessage({ type: 'midi', bytes: [0x90, n, 100] }); keyEl(n)?.classList.add('down'); }
+function noteOff(n) { if (!held.has(n)) return; held.delete(n); live?.postMessage({ type: 'midi', bytes: [0x80, n, 0] }); keyEl(n)?.classList.remove('down'); }
+const keyEls = new Map();
+function keyEl(n) { return keyEls.get(n); }
+function buildKeys() {
+  const wrap = $('keys'); wrap.innerHTML = ''; keyEls.clear();
+  const base = 12 * octave, whites = [];
+  for (let n = base; n < base + 25; n++) if (![1, 3, 6, 8, 10].includes(n % 12)) whites.push(n);
+  const ww = 100 / whites.length;
+  whites.forEach((n) => { const k = document.createElement('button'); k.type = 'button'; k.className = 'key'; k.textContent = n % 12 === 0 ? 'C' + (Math.floor(n / 12) - 1) : ''; k.setAttribute('aria-label', NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1)); keyEls.set(n, k); wrap.append(k); attachKey(k, n); });
+  for (let n = base; n < base + 25; n++) {
+    if (![1, 3, 6, 8, 10].includes(n % 12)) continue;
+    const left = whites.indexOf(n - 1);
+    const k = document.createElement('button'); k.type = 'button'; k.className = 'key black';
+    k.style.left = `calc(${(left + 1) * ww}% - ${ww * 0.32}%)`; k.style.width = ww * 0.64 + '%';
+    k.setAttribute('aria-label', NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1)); keyEls.set(n, k); wrap.append(k); attachKey(k, n);
+  }
+  $('oct').textContent = 'C' + (octave - 1);
+}
+function attachKey(k, n) {
+  k.addEventListener('pointerdown', (e) => { k.setPointerCapture(e.pointerId); noteOn(n); });
+  k.addEventListener('pointerup', () => noteOff(n));
+  k.addEventListener('pointercancel', () => noteOff(n));
+}
+buildKeys();
+$('oct-dn').onclick = () => { if (octave > 1) { held.forEach(noteOff); octave--; buildKeys(); } };
+$('oct-up').onclick = () => { if (octave < 7) { held.forEach(noteOff); octave++; buildKeys(); } };
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z') { $('oct-dn').click(); return; }
+  if (k === 'x') { $('oct-up').click(); return; }
+  if (k in KEYMAP) noteOn(12 * octave + KEYMAP[k]);
+});
+window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (k in KEYMAP) noteOff(12 * octave + KEYMAP[k]); });
+
+/* ---------- Presets over NRPN ---------- */
+function nrpn(offset, value) {
+  const v = value & 0xff, msg = [0xb0, 99, 0, 0xb0, 98, offset];
+  if (v > 127) msg.push(0xb0, 6, 1);
+  msg.push(0xb0, 38, v & 0x7f);
+  return msg;
+}
+const MOD = (row, src, dst, amt) => [[32 + 3 * row, src], [33 + 3 * row, dst], [34 + 3 * row, amt]];
+const ENV1 = 19, LFO1 = 0, OFS = 9, D_PWM1 = 2, D_DRIVE = 27, D_FOLD = 28;
+const CLEAR = [...MOD(8, OFS, D_DRIVE, 0), ...MOD(9, OFS, D_FOLD, 0), ...MOD(10, LFO1, D_PWM1, 0)];
+const PRESETS = [
+  { name: 'Morph bass', p: [[0, 44], [1, 80], [2, 0], [4, 1], [5, 0], [6, 244], [8, 30], [9, 60], [10, 0], [12, 40], [13, 20], [14, 30], [16, 0], [17, 40], [18, 20], [19, 20], [20, 0], [21, 50], [22, 80], [23, 25]] },
+  { name: 'Sync lead', p: [[0, 45], [1, 30], [2, 0], [4, 2], [5, 0], [6, 0], [8, 20], [9, 0], [10, 0], [12, 90], [13, 10], [14, 20], [16, 0], [17, 60], [18, 30], [19, 30], [20, 0], [21, 60], [22, 100], [23, 30], ...MOD(10, ENV1, D_PWM1, 40)] },
+  { name: 'Fold pluck', p: [[0, 47], [1, 10], [2, 0], [4, 0], [8, 0], [9, 0], [10, 0], [12, 100], [13, 0], [14, 10], [16, 0], [17, 35], [18, 0], [19, 25], [20, 0], [21, 45], [22, 0], [23, 30], ...MOD(9, ENV1, D_FOLD, 50), ...MOD(8, OFS, D_DRIVE, 15)] },
+  { name: 'Chord stab', p: [[0, 48], [1, 64], [2, 0], [4, 0], [8, 0], [9, 20], [10, 0], [12, 70], [13, 30], [14, 50], [16, 0], [17, 30], [18, 0], [19, 20], [20, 0], [21, 40], [22, 0], [23, 25]] },
+  { name: 'VOSIM voice', p: [[0, 50], [1, 50], [2, 0], [4, 0], [8, 0], [9, 0], [10, 0], [12, 110], [13, 0], [14, 0], [16, 10], [17, 60], [18, 90], [19, 40], [20, 10], [21, 60], [22, 100], [23, 40], ...MOD(10, LFO1, D_PWM1, 20)] },
+  { name: 'Plain saw', p: [[0, 1], [1, 0], [2, 0], [4, 0], [8, 0], [9, 0], [10, 0], [12, 100], [13, 0], [14, 0], [20, 0], [21, 40], [22, 100], [23, 20]] },
+];
+for (const pr of PRESETS) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = pr.name;
+  b.onclick = () => { const bytes = [...CLEAR, ...pr.p].flatMap(([o, v]) => nrpn(o, v)); live?.postMessage({ type: 'midi', bytes }); };
+  $('presets').append(b);
+}
+
+/* ---------- Live audio: oscillator signal -> filter -> VCA ---------- */
+// Sample rate rounded to an integer: some browsers refuse fractional rates.
+const LIVE_RATE = 39216;
+let audio = null;
+function setAudioStatus(text, cls) { const c = $('chip-audio'); c.textContent = text; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
+class LiveAudio {
+  constructor() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = this.ctx = new AC();
+    this.dc = ctx.createBiquadFilter(); this.dc.type = 'highpass'; this.dc.frequency.value = 12;
+    this.lp = ctx.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 2000; this.lp.Q.value = 0.7;
+    this.vca = ctx.createGain(); this.vca.gain.value = 0;
+    this.master = ctx.createGain(); this.master.gain.value = 0.4;
+    this.meter = ctx.createAnalyser(); this.meter.fftSize = 1024;
+    this.dc.connect(this.lp).connect(this.vca).connect(this.master).connect(ctx.destination);
+    this.master.connect(this.meter);
+    this.next = 0; this.on = true; this.chunks = 0; this.failed = false;
+    const buf = new Float32Array(1024);
+    this.meterTimer = setInterval(() => {
+      if (!this.on) return;
+      this.meter.getFloatTimeDomainData(buf);
+      let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v));
+      if (this.failed) return;
+      if (ctx.state !== 'running') setAudioStatus('Audio blocked: click Sound on again', 'bad');
+      else if (!this.chunks) setAudioStatus('Audio on: waiting for the emulator', '');
+      else if (p < 0.003) setAudioStatus('Audio on: play a key', '');
+      else setAudioStatus('Audio ' + (20 * Math.log10(p)).toFixed(0) + ' dB', 'ok');
+    }, 250);
+  }
+  beep() {
+    const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 660; g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.2);
+  }
+  push(samples, controls) {
+    if (!this.on || this.failed) return;
+    try {
+      const ctx = this.ctx, n = samples.length; if (!n) return;
+      const buf = ctx.createBuffer(1, n, LIVE_RATE), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (samples[i] - 128) / 128;
+      let t = this.next;
+      if (t < ctx.currentTime + 0.03) t = ctx.currentTime + 0.15;
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(this.dc); src.start(t);
+      const dur = n / LIVE_RATE, nc = controls.length / 3;
+      for (let j = 0; j < nc; j++) {
+        const at = t + (j / nc) * dur;
+        const cutHz = Math.min(19000, 16 * Math.pow(2, controls[3 * j] / 24.5));
+        this.lp.frequency.setTargetAtTime(cutHz, at, 0.0015);
+        this.lp.Q.setTargetAtTime(0.7 + controls[3 * j + 1] / 255 * 14, at, 0.002);
+        this.vca.gain.setTargetAtTime(controls[3 * j + 2] / 255, at, 0.0012);
+      }
+      this.next = t + dur;
+      this.chunks++;
+    } catch (err) {
+      this.failed = true;
+      setAudioStatus('Audio error', 'bad');
+      showError('Live audio failed: ' + (err && err.message || err));
+    }
+  }
+}
+$('btn-sound').onclick = async () => {
+  try {
+    if (!audio) { audio = new LiveAudio(); await audio.ctx.resume(); audio.beep(); $('btn-sound').textContent = 'Sound off'; return; }
+    audio.on = !audio.on;
+    if (audio.on) { audio.next = 0; await audio.ctx.resume(); audio.beep(); } else { await audio.ctx.suspend(); setAudioStatus('Audio off', ''); }
+    $('btn-sound').textContent = audio.on ? 'Sound off' : 'Sound on';
+  } catch (err) { showError('Could not start audio: ' + (err && err.message || err)); }
+};
+// Browsers can suspend audio; any key or click on the panel wakes it.
+const wake = () => { if (audio?.on && audio.ctx.state !== 'running') audio.ctx.resume(); };
+window.addEventListener('pointerdown', wake);
+window.addEventListener('keydown', wake);
+
+/* ---------- Live emulator ---------- */
+function onLive(m) {
+  if (m.type === 'ready') return;
+  if (m.type === 'lcd') { lcdState = m; drawLcd(); }
+  else if (m.type === 'leds') setLeds(m.value);
+  else if (m.type === 'speed') {
+    const c = $('chip-speed'), pct = Math.round(m.ratio * 100);
+    c.textContent = 'Emulator ' + pct + '%' + (live?.mainThread ? ' (page thread)' : '');
+    c.classList.toggle('ok', pct >= 100); c.classList.toggle('bad', pct < 95);
+  }
+  else if (m.type === 'audio') audio?.push(m.samples, m.controls);
+  else if (m.type === 'patch') pendingPatch?.(m.bytes);
+  else if (m.type === 'error') showError('Emulator error: ' + m.message);
+}
+const live = await startEngine('live', onLive);
+live.postMessage({ type: 'boot', hex: hexNew });
+
+/* ---------- A/B render ---------- */
+let pendingPatch = null, abResult = null;
+const cut = $('cut');
+cut.addEventListener('input', () => { $('cut-out').textContent = (cut.value / 1000).toFixed(1) + ' kHz'; });
+$('btn-ab').onclick = async () => {
+  if (!live) return;
+  $('btn-ab').disabled = true; $('ab-status').textContent = 'Reading the current patch…';
+  const patch = await new Promise((res) => { pendingPatch = res; live.postMessage({ type: 'getPatch', addr: PATCH_ADDR, length: PATCH_LEN }); });
+  pendingPatch = null;
+  const note = lastNote;
+  $('ab-status').textContent = `Rendering ${NOTE_NAMES[note % 12]}${Math.floor(note / 12) - 1} on both builds…`;
+  const w = await startEngine('ab', (m) => {
+    if (m.type === 'progress') $('ab-prog').style.width = (m.value * 100).toFixed(1) + '%';
+    else if (m.type === 'result') { $('ab-prog').style.width = '100%'; abResult = m.result; showAb(); w.terminate(); $('btn-ab').disabled = false; $('ab-status').textContent = 'Done. Play the four versions below.'; }
+    else if (m.type === 'error') { showError('Render failed: ' + m.message); w.terminate(); $('btn-ab').disabled = false; }
+  });
+  w.postMessage({ mainHex: hexMain, newHex: hexNew, patch, patchAddr: PATCH_ADDR, note, cutoffHz: +cut.value, seconds: 1.2 });
+};
+
+const spec = $('spec'), sg = spec.getContext('2d');
+const FMAX = 100000, DBMIN = -110;
+function drawSpec() {
+  const st = getComputedStyle(document.documentElement), tok = (n) => st.getPropertyValue(n).trim();
+  const W = spec.width, H = spec.height, L = 118, R = 16, T = 16, B = 48;
+  sg.clearRect(0, 0, W, H);
+  sg.fillStyle = tok('--surface'); sg.fillRect(0, 0, W, H);
+  const x = (f) => L + (f / FMAX) * (W - L - R), y = (db) => T + (Math.min(0, db) / DBMIN) * (H - T - B);
+  sg.fillStyle = tok('--line'); sg.globalAlpha = 0.45; sg.fillRect(x(20), T, x(20000) - x(20), H - T - B); sg.globalAlpha = 1;
+  sg.strokeStyle = tok('--line'); sg.lineWidth = 1; sg.fillStyle = tok('--muted'); sg.font = '22px "IBM Plex Mono", monospace';
+  sg.textAlign = 'right'; sg.textBaseline = 'middle';
+  for (let db = 0; db >= DBMIN; db -= 20) { sg.beginPath(); sg.moveTo(L, y(db)); sg.lineTo(W - R, y(db)); sg.stroke(); sg.fillText(db + ' dB', L - 8, y(db)); }
+  sg.textAlign = 'center'; sg.textBaseline = 'top';
+  for (let f = 0; f <= FMAX; f += 20000) { sg.beginPath(); sg.moveTo(x(f), T); sg.lineTo(x(f), H - B); sg.stroke(); sg.fillText((f / 1000) + ' kHz', x(f), H - B + 10); }
+  if (!abResult) {
+    sg.fillStyle = tok('--muted'); sg.textAlign = 'center'; sg.textBaseline = 'middle'; sg.font = '26px "IBM Plex Sans", sans-serif';
+    sg.fillText('Play a sound, then render both builds to see the spectra.', (L + W - R) / 2, (T + H - B) / 2);
+    return;
+  }
+  const ref = Math.max(...['stock', 'fast'].map((k) => peakIn(abResult[k], 0, 20000)));
+  for (const [k, color] of [['stock', tok('--stock')], ['fast', tok('--fast')]]) {
+    const r = abResult[k], bin = r.specRate / (2 * r.spec.length);
+    sg.strokeStyle = color; sg.lineWidth = 2; sg.beginPath();
+    const px = W - L - R;
+    for (let p = 0; p <= px; p++) {
+      const f0 = (p / px) * FMAX, f1 = ((p + 1) / px) * FMAX;
+      let m = -300; for (let i = Math.floor(f0 / bin); i <= Math.floor(f1 / bin) && i < r.spec.length; i++) m = Math.max(m, r.spec[i]);
+      const yy = y(Math.max(DBMIN, m - ref));
+      if (p === 0) sg.moveTo(L + p, yy); else sg.lineTo(L + p, yy);
+    }
+    sg.stroke();
+  }
+}
+function peakIn(r, lo, hi) { const bin = r.specRate / (2 * r.spec.length); let m = -300; for (let i = Math.max(1, Math.floor(lo / bin)); i < Math.min(r.spec.length, hi / bin); i++) m = Math.max(m, r.spec[i]); return m; }
+function showAb() {
+  drawSpec();
+  const ref = Math.max(peakIn(abResult.stock, 0, 20000), peakIn(abResult.fast, 0, 20000));
+  $('m-stock').textContent = (peakIn(abResult.stock, 25000, 160000) - ref).toFixed(1) + ' dB';
+  $('m-fast').textContent = (peakIn(abResult.fast, 25000, 160000) - ref).toFixed(1) + ' dB';
+  document.querySelectorAll('[data-play]').forEach((b) => { b.disabled = false; });
+}
+drawSpec();
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { drawSpec(); drawLcd(); });
+new MutationObserver(() => { drawSpec(); drawLcd(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+let playCtx = null, playing = null;
+document.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', async () => {
+  if (!abResult) return;
+  playCtx = playCtx || new (window.AudioContext || window.webkitAudioContext)(); await playCtx.resume();
+  if (playing) { try { playing.stop(); } catch {} document.querySelectorAll('[data-play]').forEach((x) => x.classList.remove('playing')); }
+  const [k, path] = b.dataset.play.split('.');
+  const r = abResult[k], data = path === 'clean' ? r.clean : r.sampler, rate = path === 'clean' ? r.cleanRate : r.samplerRate;
+  // Same gain for both builds: scale from the stock clean peak.
+  const sc = abResult.stock.clean; let sm = 0; for (const v of sc) sm += v; sm /= sc.length;
+  let peak = 1e-9; for (const v of sc) peak = Math.max(peak, Math.abs(v - sm));
+  const g = 0.6 / peak;
+  const buf = playCtx.createBuffer(1, data.length, Math.round(rate)), d = buf.getChannelData(0);
+  let mean = 0; for (const v of data) mean += v; mean /= data.length;
+  for (let i = 0; i < data.length; i++) d[i] = (data[i] - mean) * g;
+  const fade = Math.floor(rate * 0.01); for (let i = 0; i < fade; i++) { d[i] *= i / fade; d[data.length - 1 - i] *= i / fade; }
+  const src = playCtx.createBufferSource(); src.buffer = buf; src.connect(playCtx.destination); src.start();
+  playing = src; b.classList.add('playing'); src.onended = () => b.classList.remove('playing');
+}));
+</script>

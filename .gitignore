@@ -12,3 +12,5 @@ web/shruthi-bench.html
 __pycache__/
 .DS_Store
 cap.raw
+dist/
+firmware/build-fast/

@@ -1,0 +1,73 @@
+# Shruthi-1 YAM + Braids firmware — project guide for Claude
+
+Custom firmware for a Mutable Instruments **Shruthi-1** with the **Polivoks filter board**, based on bjoeri's
+**YAM 0.05**. Goal: less digital, more aggressive / analog / modern VA sound. Owner: David (Mac, Apple silicon).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `firmware/` | Full YAM source tree (`shruthi/` app, `avrlib/` = vendored pichenettes/avril, `tools/` = avril-firmware_tools). Git history: upstream baseline → gcc-7 build fixes → our changes. `git diff HEAD~1 -- firmware` style diffs show exactly what we changed. |
+| `sim/` | simavr harness: `driver.c` (oscillator micro-bench), `fw_driver.c` (whole-firmware run with Timer2/Timer1 interrupt emulation, glitch counter, PC histogram, audio capture, NRPN via MIDI scripts). |
+| `sim/scenarios/` | MIDI scripts (`<ms> <hex bytes>` per line). Make new ones with `mkmidi.py`. |
+| `web/` | Browser emulator (avr8js 0.21.0) + analog PWM/filter model. `assemble.py` → single self-contained `shruthi-bench.html`. |
+| `tools/` | `hex2syx.py` (hex → bootloader SysEx, verified byte-identical against official YAM .syx), `add_strings.py` (insert strings into `resources.cc/.h` with renumbering). |
+| `releases/` | Shipped binaries (`.hex`/`.syx`, main + fastpwm), the emulator page, audio preview, upstream YAM zips. |
+| `docs/` | User-facing firmware notes, hardware facts, roadmap. |
+
+## Build & verify
+
+Toolchain that all measurements were made with: **avr-gcc 7.3.0 (Atmel 3.7.0), avr-libc 2.0.0, simavr 1.6** = Ubuntu 24.04 packages. Use Docker for byte-identical builds:
+
+```sh
+docker build -t shruthi-avr .
+docker run --rm -v "$PWD":/work shruthi-avr make check     # builds both firmwares + .syx, compares with releases/
+docker run --rm -v "$PWD":/work shruthi-avr make bench     # per-oscillator CPU cost
+```
+
+Targets: `make fw` (main), `make fast` (`-DFAST_PWM_CARRIER`, builds in `firmware/build-fast/`), `make syx`, `make size`, `make check`, `make sim`, `make bench`, `make web`.
+
+Homebrew avr-gcc (osx-cross tap) works for experiments but produces different code → **CPU numbers and `make check` won't match**. Re-measure with the sim before trusting anything built with another compiler.
+
+Whole-firmware profiling (from `sim/`, after `make sim`):
+```sh
+bash prof.sh ../dist/shruthi1_YAM0.05_braids1.elf scenarios/S.txt 1.0   # dsp cycles/block, glitches, min_sp
+bash cap.sh  ../dist/shruthi1_YAM0.05_braids1.elf scenarios/S.txt 1.5 out.wav   # 8-bit digital output capture
+python3 mkmidi.py scenarios/X.txt "0=45,4=1,8=32" 48                       # NRPN patch offsets=values, then note
+```
+`cap.sh` starts capturing 100 ms after the last MIDI event, so `<secs>` must exceed that.
+
+Web emulator: `cd web && npm install && python3 assemble.py` → open `shruthi-bench.html`. `npx esbuild avr-entry.js --bundle --format=iife --global-name=avr8js --minify > avr8js.iife.js` regenerates the bundle (reproduces the committed file exactly). Playwright tests: `node pwtest.mjs`, `node audiotest.mjs`.
+
+## Hard rules (things that broke before — do not regress)
+
+1. **`-fno-toplevel-reorder` must stay in `EXTRA_DEFINES`.** `Part::data_access_byte_` indexes `patch_` (100 B), sequencer settings (42 B) and system settings (15 B) as one contiguous array. gcc ≥ 5 reorders statics → every knob edit/NRPN silently writes the wrong byte. After any change touching `part.cc`/statics, verify NRPN edits in the sim.
+2. **Flash limit is 64,512 bytes** (bootloader at 0xFC00). Main build: 63,088 used. Fast build: 63,456. Check `make size` every time. Space is found by removing wavetables (`wav_res_waves`, ~129 B/wave) or other tables.
+3. **CPU budget:** 20,480 cycles per 40-sample block. Any two oscillators + sub + noise must run with `glitches=0`. New oscillator worst case must be ≤ `hpzpulse` (4968 cyc/block in `make bench`). Drive+fold with two complex oscs + sub + noise is a documented overload.
+4. **RAM:** 4 KB, ~270 B free; keep `min_sp` headroom (≥ ~130 B worst case). No delay/reverb buffers — not possible.
+5. **Inlining:** gcc 7 won't inline the avrlib math helpers on its own; hot helpers are `always_inline`. Forced inlining exposed broken asm constraints — `S16ClipU8` uses `"=&d"`; several helpers rewritten in C. If you see "register number above 15", it's an `ldi/andi` with an `"=r"` constraint.
+6. **Oscillators use `UPDATE_PHASE_MORE_REGISTERS`** (register-local sync pointers). `wav_res_sine` is a raised cosine (0.5−0.5cos), so sine phase offsets are shifted by 0xc000 / inverted — see `RenderSineFold`/`RenderVosim`.
+7. **`resources.cc/.h` are edited by hand** (upstream generator is Python 2). Keep `resources/strings.py` in sync; use `tools/add_strings.py`. String IDs are referenced by number in many places.
+8. **Waveform enum is persisted in patches.** Only append (after `VOSIM = 50`); never renumber. UI order lives in `oscillator_shape_map` in `editor.cc` (bounded by `sizeof`). Mod destinations likewise: `MOD_DST_DRIVE = 27`, `MOD_DST_FOLD = 28`, append only.
+9. **Fast-PWM build:** Timer1 mode 14, `ICR1 = 254`, phase-locked to Timer2 via `TCNT1 = 105 + b + 6`; VCA pin disconnected at 0; output pre-correction `corr = (hb_prev − hb_next)/8`, `hb = (v·(255−v))>>8`. Don't use plain 8-bit fast PWM (256-cycle period drifts against the 510-cycle sample clock).
+10. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
+
+## Hardware facts (ATmega644p @ 20 MHz)
+
+- Audio: 8-bit phase-correct PWM on OC1B (`OCR1B` = data 0x8A). Sample clock = Timer2 overflow, 20 MHz/510 = 39,215 Hz. 40-sample blocks, 128-sample ring buffer.
+- VCA CV on OC1A (0x88). Cutoff OC2B (0xB4), resonance OC2A (0xB3).
+- Switches via SPI shift register, active-low: 0x20 SW1, 0x10 SW2, 0x08 SW3, 0x04 SW4, 0x02 MODE, 0x01 LOAD/SAVE. LEDs latch on PD2 rising edge.
+- LCD HD44780 16×2, 4-bit on PORTC (RS PC2, E PC3, D4–7 PC4–7). Encoder PB1/PB0, click PB2 (1 detent = 4 quadrature steps). Pots ADC0–3. MIDI UART0 31,250 baud.
+- NRPN: CC99=0, CC98=offset, CC38=value (CC6=1 first for values >127). Patch offsets: 0/4 osc shapes, 1/5 params, 8 mix, 9 sub, 10 noise, 12 cutoff, 13 resonance, 14 env1→vcf, 16–23 envelopes, 32+3·row mod matrix (src, dst, amount). Mod sources: LFO1=0, OFS=9, ENV1=19.
+- Bootloader SysEx: `F0 00 20 77 00 02 7E 00` + nibblized 256-byte page + checksum + `F7`; end with `F0 00 20 77 00 02 7F 00 F7`. Bootloader checks bit 0 of an LSB_FIRST switch read at power-on (`bootloader.cc:205`) — documented as holding the leftmost switch (S1); if that fails on hardware, try LOAD/SAVE. In bootloader mode LEDs show 0x55.
+- Patches live in EEPROM (internal + external I2C), not flash — reflashing keeps them. Factory bank: `firmware/shruthi/data/factory_data/`.
+
+## Working style for this project
+
+- Diagnose before fixing; measure in the sim before claiming performance.
+- After any firmware change: `make size`, `make bench` (if oscillators touched), `prof.sh` on the heavy scenarios (two complex oscs + sub + noise), and an NRPN edit check.
+- Ship both `.syx` variants in `dist/`, update `docs/firmware-notes.md`, and only then copy into `releases/` (`make check` will then need the new releases).
+
+## Current status / next up
+
+See `docs/roadmap.md`.
