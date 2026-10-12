@@ -1,0 +1,14 @@
+firmware/build/
+node_modules/
+*.o
+*.elf
+sim/driver
+sim/fw_driver
+sim/out.hex
+sim/pcs.txt
+sim/caps/
+web/page.html
+web/shruthi-bench.html
+__pycache__/
+.DS_Store
+cap.raw
