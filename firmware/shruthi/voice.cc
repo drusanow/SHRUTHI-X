@@ -244,6 +244,8 @@ inline void Voice::LoadSources() {
   }
   dst_[MOD_DST_CV_1] = 0;
   dst_[MOD_DST_CV_2] = 0;
+  dst_[MOD_DST_DRIVE] = 0;
+  dst_[MOD_DST_FOLD] = 0;
   if (part.system_settings_.expansion_filter_board >= FILTER_BOARD_SSM) {
     dst_[MOD_DST_CV_1] = U8U8Mul(
         part.patch_.filter_cutoff_2, 128);
@@ -512,6 +514,85 @@ inline void Voice::RenderOscillators() {
   }
 }
 
+#ifdef FAST_PWM_CARRIER
+// Single-edge (fast) PWM places each pulse's centre of mass at a position
+// that depends on the sample value, i.e. it delays loud samples more than
+// quiet ones. Left alone this adds 2nd-harmonic distortion. The first-order
+// fix adds d/dt[w * delay] to the pulse width, with w * delay ~ -v(255-v)/2,
+// i.e. corr[n] = (p[n-1] - p[n+1]) / 2048 with p = v(255-v). Only the high
+// byte of p is needed. It needs one sample of look-ahead, so the output is
+// delayed by one sample. The state lives in registers during a block.
+static uint8_t pwm_corr_state[3];
+
+struct PwmCorrector {
+  uint8_t cur;
+  uint8_t hb_prev;
+  uint8_t hb_cur;
+  inline void Load() __attribute__((always_inline)) {
+    cur = pwm_corr_state[0];
+    hb_prev = pwm_corr_state[1];
+    hb_cur = pwm_corr_state[2];
+  }
+  inline void Store() __attribute__((always_inline)) {
+    pwm_corr_state[0] = cur;
+    pwm_corr_state[1] = hb_prev;
+    pwm_corr_state[2] = hb_cur;
+  }
+  inline void Emit(uint8_t next) __attribute__((always_inline)) {
+    uint8_t hb_next = U8U8Mul(next, ~next) >> 8;
+    // (hb_prev - hb_next) / 8 with one signed multiply instead of shifts.
+    int8_t correction = S8U8MulShift8(
+        static_cast<int8_t>(hb_prev - hb_next), 32);
+    // Saturating unsigned + signed 8-bit add.
+    uint8_t out = cur;
+    asm(
+      "add %0, %1"     "\n\t"
+      "sbrc %1, 7"     "\n\t"  // negative correction?
+      "rjmp 1f"        "\n\t"
+      "brcc 2f"        "\n\t"  // positive: clamp on carry
+      "ldi %0, 255"    "\n\t"
+      "rjmp 2f"        "\n\t"
+      "1: brcs 2f"     "\n\t"  // negative: clamp if no carry (borrow)
+      "ldi %0, 0"      "\n\t"
+      "2:"             "\n\t"
+      : "+d" (out)
+      : "r" (correction)
+    );
+    audio_out.Overwrite(out);
+    hb_prev = hb_cur;
+    hb_cur = hb_next;
+    cur = next;
+  }
+};
+#define EMIT_BEGIN PwmCorrector corrector; corrector.Load()
+#define EMIT_SAMPLE(value) corrector.Emit(value)
+#define EMIT_END corrector.Store()
+#else
+#define EMIT_BEGIN
+#define EMIT_SAMPLE(value) audio_out.Overwrite(value)
+#define EMIT_END
+#endif
+
+// Cubic soft-clip curve 1.5u - 0.5u^3, u in [-1, 1), as unsigned samples.
+static const prog_uint8_t soft_clip_curve[256] PROGMEM = {
+  0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 3,
+  3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 10, 10,
+  11, 12, 12, 13, 14, 14, 15, 16, 17, 18, 18, 19, 20, 21, 22, 23,
+  24, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 37, 38, 39,
+  40, 41, 42, 43, 44, 46, 47, 48, 49, 50, 52, 53, 54, 55, 57, 58,
+  59, 60, 62, 63, 64, 66, 67, 68, 70, 71, 72, 74, 75, 77, 78, 79,
+  81, 82, 83, 85, 86, 88, 89, 91, 92, 94, 95, 96, 98, 99, 101, 102,
+  104, 105, 107, 108, 110, 111, 113, 114, 116, 117, 119, 120, 122, 123, 125, 126,
+  128, 129, 130, 132, 133, 135, 136, 138, 139, 141, 142, 144, 145, 147, 148, 150,
+  151, 153, 154, 156, 157, 159, 160, 161, 163, 164, 166, 167, 169, 170, 172, 173,
+  174, 176, 177, 178, 180, 181, 183, 184, 185, 187, 188, 189, 191, 192, 193, 195,
+  196, 197, 198, 200, 201, 202, 203, 205, 206, 207, 208, 209, 211, 212, 213, 214,
+  215, 216, 217, 218, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231,
+  231, 232, 233, 234, 235, 236, 237, 237, 238, 239, 240, 241, 241, 242, 243, 243,
+  244, 245, 245, 246, 247, 247, 248, 248, 249, 249, 250, 250, 251, 251, 251, 252,
+  252, 252, 253, 253, 253, 254, 254, 254, 254, 254, 255, 255, 255, 255, 255, 255,
+};
+
 const prog_uint8_t eight_step_sequence[8] PROGMEM = {
   4, 1, 8, 8, 2, 4, 8, 2,
 };
@@ -530,9 +611,11 @@ void Voice::ProcessBlock() {
   // Skip the oscillator rendering code if the VCA output has converged to
   // a small value.
   if (vca() < 2) {
+    EMIT_BEGIN;
     for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
-      audio_out.Overwrite(128);
+      EMIT_SAMPLE(128);
     }
+    EMIT_END;
     return;
   }
   
@@ -613,12 +696,14 @@ void Voice::ProcessBlock() {
         }
         break;
       default:
-        for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
-          buffer_[i] = U8Mix(
-              buffer_[i],
-              osc2_buffer_[i],
-              osc_1_gain,
-              osc_2_gain);
+        {
+          // Pointer walk: much cheaper than indexed access with avr-gcc 7.
+          uint8_t* a = buffer_;
+          const uint8_t* b = osc2_buffer_;
+          for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
+            *a = U8Mix(*a, *b++, osc_1_gain, osc_2_gain);
+            ++a;
+          }
         }
         break;
     }    
@@ -669,10 +754,65 @@ void Voice::ProcessBlock() {
     }
   }
   uint8_t mix_gain = ~noise_gain;
-  for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
-    noise = (noise * 73) + 1;
-    audio_out.Overwrite(U8Mix(buffer_[i], noise, mix_gain, noise_gain));
+  // Output FX feeding the filter board: wavefolder, then soft-clip drive.
+  // Both amounts come from the modulation matrix (destinations "fold" and
+  // "drive"), so they can be set with the "ofs" source or swept by
+  // envelopes/LFOs.
+  uint8_t fold = U14ShiftRight6(dst_[MOD_DST_FOLD]);
+  uint8_t drive = U14ShiftRight6(dst_[MOD_DST_DRIVE]);
+  EMIT_BEGIN;
+  if (!fold && !drive) {
+    if (noise_gain) {
+      for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
+        noise = (noise * 73) + 1;
+        EMIT_SAMPLE(U8Mix(buffer_[i], noise, mix_gain, noise_gain));
+      }
+    } else {
+      const uint8_t* in = buffer_;
+      for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
+        EMIT_SAMPLE(*in++);
+      }
+    }
+  } else {
+    // Gains: fold 1x..9x (1.7 fixed point), drive 1x..16x (4.4 fixed point).
+    // Written with 8x8 hardware multiplies to keep the per-sample cost low.
+    uint16_t fold_gain = 128 + (static_cast<uint16_t>(fold) << 2);
+    // Quadratic taper: gentle at low amounts, up to 16x at full.
+    uint8_t drive_gain = 16 + U8U8MulShift8(U8U8MulShift8(drive, drive), 239);
+    uint8_t* in = buffer_;
+    for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
+      int8_t x;
+      if (noise_gain) {
+        noise = (noise * 73) + 1;
+        x = U8Mix(*in++, noise, mix_gain, noise_gain) - 128;
+      } else {
+        x = *in++ - 128;
+      }
+      if (fold) {
+        // Triangle folder: one period of the fold maps onto the 16-bit wrap.
+        uint16_t w = static_cast<uint16_t>(
+            static_cast<int16_t>(x) * fold_gain) + 0x4000;
+        if (w & 0x8000) {
+          w = ~w;
+        }
+        x = static_cast<uint8_t>(static_cast<uint16_t>(w << 1) >> 8) - 128;
+      }
+      if (drive) {
+        // Cubic soft clipper 1.5c - 0.5c^3 (flat beyond full scale), tabulated.
+        int16_t v = S8U8Mul(x, drive_gain);
+        if (v >= 2032) {
+          x = 127;
+        } else if (v < -2048) {
+          x = -128;
+        } else {
+          x = pgm_read_byte(
+              soft_clip_curve + static_cast<uint8_t>((v >> 4) + 128)) - 128;
+        }
+      }
+      EMIT_SAMPLE(static_cast<uint8_t>(x) + 128);
+    }
   }
+  EMIT_END;
 }
 
 }  // namespace shruthi

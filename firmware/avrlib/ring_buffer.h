@@ -40,15 +40,15 @@ class RingBuffer : public Input, Output {
   
   RingBuffer() { }
   
-  static inline uint8_t capacity() { return size; }
-  static inline void Write(Value v) {
+  static inline __attribute__((always_inline)) uint8_t capacity() { return size; }
+  static inline __attribute__((always_inline)) void Write(Value v) {
     while (!writable());
     Overwrite(v);
   }
-  static inline uint8_t writable() {
+  static inline __attribute__((always_inline)) uint8_t writable() {
     return (read_ptr_ - write_ptr_ - 1) & (size - 1);
   }
-  static inline uint8_t NonBlockingWrite(Value v) {
+  static inline __attribute__((always_inline)) uint8_t NonBlockingWrite(Value v) {
     if (writable()) {
       Overwrite(v);
       return 1;
@@ -56,7 +56,7 @@ class RingBuffer : public Input, Output {
       return 0;
     }
   }
-  static inline void Overwrite(Value v) {
+  static inline __attribute__((always_inline)) void Overwrite(Value v) {
     uint8_t w = write_ptr_;
     buffer_[w] = v;
     write_ptr_ = (w + 1) & (size - 1);
@@ -68,28 +68,28 @@ class RingBuffer : public Input, Output {
     write_ptr_ = (w + 2) & (size - 1);
   }
   
-  static inline uint8_t Requested() { return 0; }
-  static inline Value Read() {
+  static inline __attribute__((always_inline)) uint8_t Requested() { return 0; }
+  static inline __attribute__((always_inline)) Value Read() {
     while (!readable());
     return ImmediateRead();
   }
-  static inline uint8_t readable() {
+  static inline __attribute__((always_inline)) uint8_t readable() {
     return (write_ptr_ - read_ptr_) & (size - 1);
   }
-  static inline int16_t NonBlockingRead() {
+  static inline __attribute__((always_inline)) int16_t NonBlockingRead() {
     if (readable()) {
       return ImmediateRead();
     } else {
       return -1;
     }
   }
-  static inline Value ImmediateRead() {
+  static inline __attribute__((always_inline)) Value ImmediateRead() {
     uint8_t r = read_ptr_;
     Value result = buffer_[r];
     read_ptr_ = (r + 1) & (size - 1);
     return result;
   }
-  static inline void Flush() {
+  static inline __attribute__((always_inline)) void Flush() {
     write_ptr_ = read_ptr_;
   }
  private:

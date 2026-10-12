@@ -126,7 +126,40 @@ struct CrushedSineState {
   uint8_t state;
 };
 
+struct SyncState {
+  uint16_t slave_phase;
+  int16_t next_sample;
+};
+
+// Cached slopes for the morphing oscillator, kept in the shared state union
+// (no extra RAM). "valid" guards against stale data from another algorithm.
+struct MorphState {
+  uint16_t skew;
+  uint16_t k_rise;
+  uint16_t k_fall;
+  uint8_t valid;
+};
+
+struct SyncBlepScales {
+  uint8_t master_q;
+  int8_t master_s;
+  uint8_t slave_q;
+  int8_t slave_s;
+};
+
+struct TripleState {
+  uint16_t phase[2];
+};
+
+struct VosimState {
+  uint16_t formant_phase;
+};
+
 union OscillatorState {
+  MorphState mo;
+  SyncState sy;
+  TripleState tr;
+  VosimState vo;
   VowelSynthesizerState vw;
   FilteredNoiseState no;
   QuadSawPadState qs;
@@ -200,6 +233,7 @@ class Oscillator {
   // Union of state data used by each algorithm.
   OscillatorState data_;
 
+
   // A pointer to the render function.
   static const RenderFn fn_table_[];
   
@@ -228,6 +262,18 @@ class Oscillator {
   void RenderPolyBlepPwm(uint8_t* buffer);
   void RenderNewTriangle(uint8_t* buffer);
   void RenderWavequence(uint8_t* buffer);
+  void RenderMorph(uint8_t* buffer);
+  void RenderSync(uint8_t* buffer);
+  template<bool square>
+  void RenderSyncLoop(
+      uint8_t* buffer,
+      uint16_t slave_increment,
+      uint16_t ratio,
+      uint8_t naive,
+      const SyncBlepScales& scales);
+  void RenderSineFold(uint8_t* buffer);
+  void RenderTriple(uint8_t* buffer);
+  void RenderVosim(uint8_t* buffer);
 
   DISALLOW_COPY_AND_ASSIGN(Oscillator);
 };

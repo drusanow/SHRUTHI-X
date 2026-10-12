@@ -195,7 +195,18 @@ void FillAudioBuffer() {
     }
   }
   vcf_resonance_out.Write(resonance);
+#ifdef FAST_PWM_CARRIER
+  // In fast PWM mode a compare value of 0 still emits a 1-clock pulse each
+  // period (~20mV after smoothing): disconnect the pin to fully close the VCA.
+  if (gain) {
+    vca_out.Start();
+    vca_out.Write(gain);
+  } else {
+    vca_out.Stop();
+  }
+#else
   vca_out.Write(gain);
+#endif
   cv_1_out.Write(cv_1);
   cv_2_out.Write(cv_2);
   
@@ -223,6 +234,32 @@ void Init() {
   Timer<1>::set_mode(TIMER_PWM_PHASE_CORRECT);
   Timer<2>::set_prescaler(1);
   Timer<2>::set_mode(TIMER_PWM_PHASE_CORRECT);
+#ifdef FAST_PWM_CARRIER
+  // Timer 1 drives the oscillator signal (OC1B) and the VCA CV (OC1A).
+  // Switch it to fast PWM with TOP = ICR1 = 254 (WGM mode 14): a 255-cycle
+  // period, i.e. exactly two PWM pulses per 510-cycle sample period of
+  // timer 2. The carrier moves from 39.2kHz to 78.4kHz; the sample rate is
+  // unchanged. (A plain 8-bit fast PWM would have a 256-cycle period, which
+  // drifts against the 510-cycle sample clock and drops a pulse every 128
+  // samples, causing audible sidebands.)
+  TCCR1A = (TCCR1A & ~(_BV(WGM10))) | _BV(WGM11);
+  TCCR1B |= _BV(WGM13) | _BV(WGM12);
+  ICR1 = 254;
+  // Phase-lock timer 1 to timer 2 so that its BOTTOM (where the new compare
+  // value is latched) falls ~150 cycles after timer 2's BOTTOM. The sample
+  // ISR writes OCR1B well before that, so every sample gets exactly two
+  // pulses. Wait until timer 2 is counting up near BOTTOM, then set TCNT1.
+  {
+    uint8_t a, b;
+    cli();
+    do {
+      a = TCNT2;
+      b = TCNT2;
+    } while (!(b > a && b < 64));
+    TCNT1 = 105 + b + 6;
+    sei();
+  }
+#endif
   
   vcf_cutoff_out.Init();
   vcf_resonance_out.Init();

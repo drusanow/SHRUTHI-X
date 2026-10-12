@@ -47,18 +47,18 @@ class AudioOutput {
   typedef typename DataTypeForSize<data_size>::Type Value;
   typedef RingBuffer<Me> OutputBuffer;
 
-  static inline void Init() {
+  static inline __attribute__((always_inline)) void Init() {
     OutputPort::Init();
   }
 
-  static inline void Write(Value v) { while (!writable()); Overwrite(v); }
-  static inline void Overwrite(Value v) { OutputBuffer::Overwrite(v); }
+  static inline __attribute__((always_inline)) void Write(Value v) { while (!writable()); Overwrite(v); }
+  static inline __attribute__((always_inline)) void Overwrite(Value v) { OutputBuffer::Overwrite(v); }
 
-  static inline uint8_t writable() { return OutputBuffer::writable(); }
-  static inline uint8_t writable_block() {
+  static inline __attribute__((always_inline)) uint8_t writable() { return OutputBuffer::writable(); }
+  static inline __attribute__((always_inline)) uint8_t writable_block() {
     return OutputBuffer::writable() >= block_size;
   }
-  static inline uint8_t NonBlockingWrite(Value v) {
+  static inline __attribute__((always_inline)) uint8_t NonBlockingWrite(Value v) {
     if (!writable()) {
       return 0;
     }
@@ -66,12 +66,12 @@ class AudioOutput {
     return 1;
   }
   
-  static inline void DiscardSample() {
+  static inline __attribute__((always_inline)) void DiscardSample() {
     OutputBuffer::ImmediateRead();
   }
 
   // Called from data emission interrupt.
-  static inline void EmitSample() {
+  static inline __attribute__((always_inline)) void EmitSample() {
     if (OutputBuffer::readable()) {
       OutputPort::Write(Value(OutputBuffer::ImmediateRead()));
     } else {
@@ -82,8 +82,8 @@ class AudioOutput {
       }
     }
   }
-  static inline uint8_t num_glitches() { return num_glitches_; }
-  static inline void ResetGlitchCounter() { num_glitches_ = 0; }
+  static inline __attribute__((always_inline)) uint8_t num_glitches() { return num_glitches_; }
+  static inline __attribute__((always_inline)) void ResetGlitchCounter() { num_glitches_ = 0; }
 
  private:
   static uint8_t num_glitches_;

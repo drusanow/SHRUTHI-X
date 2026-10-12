@@ -182,7 +182,7 @@ void Oscillator::RenderSweepingWavetableRam(uint8_t* buffer) {
   }
   
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     *buffer++ = U8Mix(
         InterpolateSampleRam(wave_1, phase.integral >> 1),
         InterpolateSampleRam(wave_2, phase.integral >> 1),
@@ -207,7 +207,7 @@ void Oscillator::RenderCzResoPulse(uint8_t* buffer) {
       (phase_increment_.integral * uint32_t(parameter_)) >> 2);
   uint16_t phase_2 = data_.secondary_phase;
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     if (phase.carry) {
       phase_2 = (shape_ == WAVEFORM_CZ_RESO_PLS_LP) ? 0 : 32768;
     }
@@ -238,7 +238,7 @@ void Oscillator::RenderCzReso(uint8_t* buffer) {
       (phase_increment_.integral * uint32_t(parameter_)) >> 3);
   uint16_t phase_2 = data_.secondary_phase;
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     if (phase.carry) {
       phase_2 = 0;
     }
@@ -262,7 +262,7 @@ void Oscillator::RenderCzResoSaw(uint8_t* buffer) {
       (phase_increment_.integral * uint32_t(parameter_)) >> 3);
   uint16_t phase_2 = data_.secondary_phase;
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     if (phase.carry) {
       phase_2 = (shape_ == WAVEFORM_CZ_RESO_SAW_LP) ? 0 : 32768;
     }
@@ -303,7 +303,7 @@ void Oscillator::RenderFm(uint8_t* buffer) {
   uint8_t fb_phase_mod = 
     (shape_ == WAVEFORM_FM || parameter_ < 128) ? 0 : parameter_ - 128;
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     phase_2 += increment;
     uint8_t modulator = InterpolateSample(wav_res_sine,
         phase_2 + fb_phase_mod*last_output);
@@ -319,7 +319,7 @@ void Oscillator::RenderFm(uint8_t* buffer) {
 // ------- 8-bit land --------------------------------------------------------
 void Oscillator::Render8BitLand(uint8_t* buffer) {
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     uint8_t x = parameter_;
     *buffer++ = (((phase.integral >> 8) ^ (x << 1)) & (~x)) + (x >> 1);
   END_SAMPLE_LOOP
@@ -410,7 +410,7 @@ void Oscillator::RenderVowel(uint8_t* buffer) {
 // ------- New Triangle (Non-band-limited and with different waveshaping) ----
 void Oscillator::RenderNewTriangle(uint8_t* buffer) {
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     uint8_t tri = phase.integral >> 7;
     uint8_t v = phase.integral & 0x8000 ? tri : ~tri;
     if (v < parameter_) { // fold triangle
@@ -423,7 +423,7 @@ void Oscillator::RenderNewTriangle(uint8_t* buffer) {
 // ------- Dirty Pwm (kills kittens) -----------------------------------------
 void Oscillator::RenderDirtyPwm(uint8_t* buffer) {
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     *buffer++ = (phase.integral >> 8) < 127 + parameter_ ? 0 : 255;
   END_SAMPLE_LOOP
 }
@@ -442,7 +442,7 @@ void Oscillator::RenderPolyBlepSaw(uint8_t* buffer) {
 
   uint8_t next_sample = data_.output_sample;
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     uint8_t this_sample = next_sample;
 
     // Compute naive waveform
@@ -498,7 +498,7 @@ void Oscillator::RenderPolyBlepCSaw(uint8_t* buffer) {
 
   uint8_t next_sample = data_.output_sample;
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     uint8_t this_sample = next_sample;
 
     // Compute naive waveform
@@ -552,7 +552,7 @@ void Oscillator::RenderPolyBlepPwm(uint8_t* buffer) {
   
   uint8_t next_sample = data_.output_sample;
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     uint8_t this_sample = next_sample;
 
     // Compute naive waveform
@@ -597,7 +597,7 @@ void Oscillator::RenderQuad(uint8_t* buffer) {
   
   if (shape_ == WAVEFORM_QUAD_SAW_PAD) {
     BEGIN_SAMPLE_LOOP
-      UPDATE_PHASE
+      UPDATE_PHASE_MORE_REGISTERS
       data_.qs.phase[0] += increments[0];
       data_.qs.phase[1] += increments[1];
       data_.qs.phase[2] += increments[2];
@@ -611,7 +611,7 @@ void Oscillator::RenderQuad(uint8_t* buffer) {
   else { //WAVEFORM_QUAD_PWM
     uint16_t pwm_phase = static_cast<uint16_t>(127 + parameter_) << 8;
     BEGIN_SAMPLE_LOOP
-      UPDATE_PHASE
+      UPDATE_PHASE_MORE_REGISTERS
       data_.qs.phase[0] += increments[0];
       data_.qs.phase[1] += increments[1];
       data_.qs.phase[2] += increments[2];
@@ -657,13 +657,297 @@ void Oscillator::RenderFilteredNoise(uint8_t* buffer) {
 
 // The position is freely determined by the parameter
 void Oscillator::RenderWavequence(uint8_t* buffer) {
+  // 111 waves remain after removing wavetable 13's waves.
   const prog_uint8_t* wave = wav_res_waves + U8U8Mul(
-      parameter_,
+      U8U8MulShift8(parameter_, 222),
       129);
   BEGIN_SAMPLE_LOOP
-    UPDATE_PHASE
+    UPDATE_PHASE_MORE_REGISTERS
     *buffer++ = InterpolateSample(wave, phase.integral >> 1);
   END_SAMPLE_LOOP
+}
+
+// =============================================================================
+// Braids-inspired oscillators, rewritten for 8-bit AVR.
+// =============================================================================
+
+// Reciprocal of an increment as an 8-bit mantissa + shift count, used to turn
+// "phase elapsed since an edge" into a 0..127 index in the polyBLEP table.
+static inline __attribute__((always_inline)) void ComputeBlepScale(
+    uint16_t increment, uint8_t* quotient, int8_t* shifts) {
+  CALCULATE_DIVISION_FACTOR(increment, q, s)
+  *quotient = q;
+  *shifts = s;
+}
+
+static inline __attribute__((always_inline)) uint8_t BlepIndex(
+    uint16_t elapsed, uint8_t quotient, int8_t quotient_shifts) {
+  CALCULATE_BLEP_INDEX(elapsed, quotient, quotient_shifts, index)
+  return index > 127 ? 127 : index;
+}
+
+static inline __attribute__((always_inline)) uint8_t Blep(uint8_t index, uint8_t height) {
+  return U8U8MulShift8(
+      ResourcesManager::Lookup<uint8_t, uint8_t>(wav_res_blep_table, index),
+      height);
+}
+
+static inline __attribute__((always_inline)) uint8_t BlepFull(uint8_t index) {
+  return ResourcesManager::Lookup<uint8_t, uint8_t>(wav_res_blep_table, index);
+}
+
+// ------- Morph: triangle -> saw -> pulse/square -----------------------------
+// A triangle whose peak slides towards the start of the cycle (triangle ->
+// saw), then slides back while being amplified and clipped (saw -> pulse ->
+// square). Edges are never steeper than two samples, which keeps aliasing
+// low and gives a slightly rounded, analog-like edge on low notes.
+void Oscillator::RenderMorph(uint8_t* buffer) {
+  uint16_t increment = phase_increment_.integral;
+  uint16_t min_skew = increment < 0x4000 ? increment << 1 : 0x8000;
+  if (min_skew < 256) {
+    min_skew = 256;
+  }
+  uint16_t range = 0x8000 - min_skew;
+  uint8_t p = parameter_ & 0x7f;
+  uint16_t skew;
+  uint16_t gain = 16;  // 4.4 fixed point.
+  if (p < 64) {
+    skew = 0x8000 - (static_cast<uint32_t>(range) * p >> 6);
+  } else {
+    uint8_t q = p - 64;
+    skew = min_skew + (static_cast<uint32_t>(range) * q >> 6);
+    // Limit the clipping gain so that the clipped edge spans >= 2 samples.
+    uint16_t max_gain = 256;
+    // Only divide when the rise is shorter than 32 samples (high notes).
+    if (increment >= 0x0800 || skew < (increment << 5)) {
+      uint16_t samples_in_rise = skew / (increment | 1);
+      max_gain = samples_in_rise << 3;
+      if (max_gain < 16) {
+        max_gain = 16;
+      }
+    }
+    gain = 16 + ((static_cast<uint32_t>(max_gain - 16) * q) >> 6);
+  }
+  if (skew != data_.mo.skew || data_.mo.valid != 0xa5) {
+    data_.mo.skew = skew;
+    data_.mo.k_rise = 0x1000000UL / skew;
+    data_.mo.k_fall = 0x1000000UL / (0x10000UL - skew);
+    data_.mo.valid = 0xa5;
+  }
+  uint16_t k_rise = data_.mo.k_rise;
+  uint16_t k_fall = data_.mo.k_fall;
+  uint8_t gain_8 = gain > 255 ? 255 : gain;
+  BEGIN_SAMPLE_LOOP
+    UPDATE_PHASE_MORE_REGISTERS
+    uint16_t ph = phase.integral;
+    uint8_t tri = ph < skew ?
+        U16U8MulShift8(k_rise, ph >> 8) :
+        U16U8MulShift8(k_fall, static_cast<uint16_t>(~ph) >> 8);
+    if (gain_8 != 16) {
+      int16_t v = S8U8Mul(static_cast<int8_t>(tri - 128), gain_8);
+      if (v >= 2032) {
+        tri = 255;
+      } else if (v < -2048) {
+        tri = 0;
+      } else {
+        tri = static_cast<uint8_t>(v >> 4) + 128;
+      }
+    }
+    *buffer++ = tri;
+  END_SAMPLE_LOOP
+}
+
+// ------- Hard sync saw / square (polyBLEP) ----------------------------------
+// The slave runs at 1x..~9x the master pitch (parameter) and is reset each
+// master cycle. Both the slave's own edges and the reset discontinuity are
+// smoothed with polyBLEP.
+void Oscillator::RenderSync(uint8_t* buffer) {
+  uint16_t increment = phase_increment_.integral;
+  uint16_t ratio = 256 + (static_cast<uint16_t>(parameter_ & 0x7f) << 4);
+  uint32_t slave_increment_32 = (static_cast<uint32_t>(increment) * ratio) >> 8;
+  uint16_t slave_increment = slave_increment_32 > 0x2800 ?
+      0x2800 : slave_increment_32;
+  // Above ~G5/G6 the slave is close to Nyquist anyway: skip the polyBLEP
+  // corrections to stay within the CPU budget (like YAM's saw does).
+  uint8_t naive = note_ > (shape_ == WAVEFORM_SYNC_SQUARE ? 79 : 91);
+  SyncBlepScales scales;
+  ComputeBlepScale(increment, &scales.master_q, &scales.master_s);
+  ComputeBlepScale(slave_increment, &scales.slave_q, &scales.slave_s);
+  if (shape_ == WAVEFORM_SYNC_SQUARE) {
+    RenderSyncLoop<true>(buffer, slave_increment, ratio, naive, scales);
+  } else {
+    RenderSyncLoop<false>(buffer, slave_increment, ratio, naive, scales);
+  }
+}
+
+template<bool square>
+inline void Oscillator::RenderSyncLoop(
+    uint8_t* buffer,
+    uint16_t slave_increment,
+    uint16_t ratio,
+    uint8_t naive,
+    const SyncBlepScales& scales) {
+  uint16_t slave = data_.sy.slave_phase;
+  int16_t next_sample = data_.sy.next_sample;
+  BEGIN_SAMPLE_LOOP
+    UPDATE_PHASE_MORE_REGISTERS
+    int16_t this_sample = next_sample;
+    uint16_t previous_slave = slave;
+    if (phase.carry) {
+      // Master wrapped: reset the slave to where it would be now.
+      slave = (static_cast<uint32_t>(phase.integral) * ratio) >> 8;
+      uint8_t before = square ?
+          (previous_slave >= 0x8000 ? 255 : 0) : (previous_slave >> 8);
+      uint8_t after = square ? 0 : (slave >> 8);
+      next_sample = after;
+      if (before > after && !naive) {
+        uint8_t index = BlepIndex(
+            phase.integral, scales.master_q, scales.master_s);
+        uint8_t height = before - after;
+        this_sample -= Blep(index, height);
+        next_sample += Blep(127 - index, height);
+      }
+    } else {
+      slave += slave_increment;
+      if (square) {
+        next_sample = slave >= 0x8000 ? 255 : 0;
+        if (!naive) {
+          if (slave < previous_slave) {
+            uint8_t index = BlepIndex(slave, scales.slave_q, scales.slave_s);
+            this_sample -= BlepFull(index);
+            next_sample += BlepFull(127 - index);
+          } else if (slave >= 0x8000 && previous_slave < 0x8000) {
+            uint8_t index = BlepIndex(
+                slave - 0x8000, scales.slave_q, scales.slave_s);
+            this_sample += BlepFull(index);
+            next_sample -= BlepFull(127 - index);
+          }
+        }
+      } else {
+        next_sample = slave >> 8;
+        if (slave < previous_slave && !naive) {
+          uint8_t index = BlepIndex(slave, scales.slave_q, scales.slave_s);
+          this_sample -= BlepFull(index);
+          next_sample += BlepFull(127 - index);
+        }
+      }
+    }
+    *buffer++ = S16ClipU8(this_sample);
+  END_SAMPLE_LOOP
+  data_.sy.slave_phase = slave;
+  data_.sy.next_sample = next_sample;
+}
+
+// ------- Sine wavefolder ----------------------------------------------------
+// sin(gain * cos(x)): a smooth, Buchla/Serge-style folder. The parameter
+// sweeps the gain from 1x (pure sine) to ~9x (many folds).
+void Oscillator::RenderSineFold(uint8_t* buffer) {
+  uint16_t gain = 128 + (static_cast<uint16_t>(parameter_ & 0x7f) << 3);
+  BEGIN_SAMPLE_LOOP
+    UPDATE_PHASE_MORE_REGISTERS
+    int16_t s = 128 - static_cast<int16_t>(
+        InterpolateSample(wav_res_sine, phase.integral));
+    uint16_t folded_phase = static_cast<uint16_t>(s) * gain;
+    // wav_res_sine holds 0.5 - 0.5cos(x); +3/4 cycle turns it into an odd
+    // sine so that the fold is symmetric.
+    *buffer++ = ~InterpolateSample(wav_res_sine, folded_phase + 0xc000);
+  END_SAMPLE_LOOP
+}
+
+// ------- Triple saw / square ------------------------------------------------
+// Three oscillators. Parameter 0-31: unison detune. Parameter 32-127: twelve
+// chord shapes (8 steps each), with a touch of detune.
+static const prog_uint16_t triple_semitone_ratios[] PROGMEM = {
+  4096, 4340, 4598, 4871, 5161, 5468, 5793, 6137, 6502, 6889, 7298, 7732,
+  8192, 8679, 9195, 9742, 10321, 10935, 11585, 12274, 13004, 13777, 14596,
+  15464, 16384
+};
+
+static const prog_uint8_t triple_chords[] PROGMEM = {
+  12, 24,  // octaves
+  7, 12,   // fifth + octave
+  12, 19,  // octave + fifth
+  5, 7,    // sus4
+  3, 7,    // minor
+  4, 7,    // major
+  3, 10,   // minor 7 (no 5th)
+  4, 11,   // major 7 (no 5th)
+  2, 7,    // sus2
+  3, 6,    // diminished
+  4, 8,    // augmented
+  3, 14,   // minor add9
+};
+
+static inline __attribute__((always_inline)) uint16_t ScaleIncrement(uint16_t increment, uint8_t semitones) {
+  uint32_t scaled = (static_cast<uint32_t>(increment) *
+      pgm_read_word(triple_semitone_ratios + semitones)) >> 12;
+  return scaled > 0x7fff ? 0x7fff : scaled;
+}
+
+void Oscillator::RenderTriple(uint8_t* buffer) {
+  uint16_t increment = phase_increment_.integral;
+  uint8_t p = parameter_ & 0x7f;
+  uint16_t increment_2, increment_3;
+  if (p < 32) {
+    uint16_t detune = (static_cast<uint32_t>(increment) * p) >> 10;
+    increment_2 = increment + detune;
+    increment_3 = increment - detune;
+  } else {
+    uint8_t chord = (p - 32) >> 3;
+    increment_2 = ScaleIncrement(
+        increment, pgm_read_byte(triple_chords + 2 * chord)) + (increment >> 9);
+    increment_3 = ScaleIncrement(
+        increment, pgm_read_byte(triple_chords + 2 * chord + 1)) -
+        (increment >> 9);
+  }
+  uint16_t phase_2 = data_.tr.phase[0];
+  uint16_t phase_3 = data_.tr.phase[1];
+  if (shape_ == WAVEFORM_TRIPLE_SQUARE) {
+    BEGIN_SAMPLE_LOOP
+      UPDATE_PHASE_MORE_REGISTERS
+      phase_2 += increment_2;
+      phase_3 += increment_3;
+      uint8_t value = (phase.integral & 0x8000) ? 85 : 0;
+      value += (phase_2 & 0x8000) ? 85 : 0;
+      value += (phase_3 & 0x8000) ? 85 : 0;
+      *buffer++ = value;
+    END_SAMPLE_LOOP
+  } else {
+    BEGIN_SAMPLE_LOOP
+      UPDATE_PHASE_MORE_REGISTERS
+      phase_2 += increment_2;
+      phase_3 += increment_3;
+      uint16_t sum = (phase.integral >> 8);
+      sum += phase_2 >> 8;
+      sum += phase_3 >> 8;
+      *buffer++ = U16U8MulShift8(sum, 85);
+    END_SAMPLE_LOOP
+  }
+  data_.tr.phase[0] = phase_2;
+  data_.tr.phase[1] = phase_3;
+}
+
+// ------- VOSIM --------------------------------------------------------------
+// Raised-cosine pulses at a formant frequency that is fixed in Hz (set by the
+// parameter, ~200Hz to ~3kHz), restarted every cycle and decaying across the
+// cycle. Because the formant does not track pitch, it sounds vocal/nasal.
+void Oscillator::RenderVosim(uint8_t* buffer) {
+  uint8_t p = parameter_ & 0x7f;
+  uint16_t formant_increment = 335 + U16U8MulShift8(U8U8Mul(p, p), 76);
+  uint16_t formant_phase = data_.vo.formant_phase;
+  BEGIN_SAMPLE_LOOP
+    UPDATE_PHASE_MORE_REGISTERS
+    if (phase.carry) {
+      formant_phase = 0;
+    }
+    formant_phase += formant_increment;
+    // wav_res_sine is a raised cosine (starts at 0): click-free restarts.
+    uint8_t carrier = InterpolateSample(wav_res_sine, formant_phase);
+    uint8_t window = ~(phase.integral >> 8);
+    window = U8U8MulShift8(window, window);
+    *buffer++ = U8U8MulShift8(carrier, window);
+  END_SAMPLE_LOOP
+  data_.vo.formant_phase = formant_phase;
 }
 
 /* static */
@@ -709,7 +993,15 @@ const Oscillator::RenderFn Oscillator::fn_table_[] PROGMEM = {
   &Oscillator::RenderCzResoSaw,
   &Oscillator::RenderCzResoSaw,
   &Oscillator::RenderCzResoPulse,
-  &Oscillator::RenderCzResoPulse
+  &Oscillator::RenderCzResoPulse,
+
+  &Oscillator::RenderMorph,
+  &Oscillator::RenderSync,
+  &Oscillator::RenderSync,
+  &Oscillator::RenderSineFold,
+  &Oscillator::RenderTriple,
+  &Oscillator::RenderTriple,
+  &Oscillator::RenderVosim
 };
 
 }  // namespace shruthi

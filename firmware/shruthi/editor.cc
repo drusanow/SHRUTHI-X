@@ -1171,6 +1171,8 @@ const prog_uint8_t modulation_destination_map[] PROGMEM = {
   MOD_DST_ATTACK,
   MOD_DST_LFO_1,
   MOD_DST_LFO_2,
+  MOD_DST_DRIVE,
+  MOD_DST_FOLD,
 };
 
 //BER: This map defines order of oscillator shapes in UI (must match resource string order)
@@ -1182,6 +1184,13 @@ const prog_uint8_t oscillator_shape_map[] PROGMEM = {
   WAVEFORM_POLYBLEP_PWM,
   WAVEFORM_DIRTY_PWM,
   WAVEFORM_TRIANGLE,
+  WAVEFORM_MORPH,
+  WAVEFORM_SYNC_SAW,
+  WAVEFORM_SYNC_SQUARE,
+  WAVEFORM_SINE_FOLD,
+  WAVEFORM_TRIPLE_SAW,
+  WAVEFORM_TRIPLE_SQUARE,
+  WAVEFORM_VOSIM,
   WAVEFORM_CZ_SAW,
   WAVEFORM_CZ_RESO_SAW_LP,
   WAVEFORM_CZ_RESO_SAW_PK,
@@ -1212,7 +1221,7 @@ const prog_uint8_t oscillator_shape_map[] PROGMEM = {
   WAVEFORM_WAVETABLE_10,
   WAVEFORM_WAVETABLE_11,
   WAVEFORM_WAVETABLE_12,
-  WAVEFORM_WAVETABLE_13,
+  // WAVEFORM_WAVETABLE_13 ("female") removed to free flash; aliased to 14.
   WAVEFORM_WAVETABLE_14,
   WAVEFORM_WAVETABLE_15,
   WAVEFORM_WAVETABLE_16,
@@ -1242,6 +1251,11 @@ void Editor::SetParameterValue(
     }
     //BER: Re-ordering of oscillators in UI with maintained patch compatibility
     if (offset == PRM_OSC_SHAPE_1 || offset == PRM_OSC_SHAPE_2) {
+      // The UI list is one entry shorter than the raw range (wavetable 13
+      // removed); keep the cursor on the last entry.
+      if (value >= sizeof(oscillator_shape_map)) {
+        value = sizeof(oscillator_shape_map) - 1;
+      }
       value = pgm_read_byte(oscillator_shape_map + value);
     }
     part.SetParameter(index, offset, value, true);
@@ -1272,7 +1286,10 @@ uint8_t Editor::GetParameterValue(uint8_t offset) {
     }
     //BER: Re-ordering of oscillators in UI with maintained patch compatibility
     if (offset == PRM_OSC_SHAPE_1 || offset == PRM_OSC_SHAPE_2) {
-      for (uint8_t i = 0; i < WAVEFORM_LAST; ++i) {
+      if (value == WAVEFORM_WAVETABLE_13) {
+        value = WAVEFORM_WAVETABLE_14;
+      }
+      for (uint8_t i = 0; i < sizeof(oscillator_shape_map); ++i) {
         if (pgm_read_byte(oscillator_shape_map + i) == value) {
           value = i;
           break;

@@ -170,6 +170,8 @@ r2
 atk
  lf1
  lf2
+drv
+fld
 
 in1
 in2
@@ -212,6 +214,8 @@ rel. 2
 atk1+2
  lfo 1
  lfo 2
+drive
+fold
 
 distrt
 crushr
@@ -415,6 +419,13 @@ oldsaw
 square
 dpwm
 triang
+morph
+synsaw
+synsqr
+sinfld
+3saw
+3sqr
+vosim
 zsaw
 lpzsaw
 pkzsaw
@@ -445,7 +456,6 @@ belish
 polatd
 cello
 clpswp
-female
 fmtvoc
 frmnt2
 res3hp

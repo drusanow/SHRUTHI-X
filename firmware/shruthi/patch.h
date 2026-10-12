@@ -193,6 +193,9 @@ enum ModulationDestination {
   MOD_DST_DECAY_2,
   MOD_DST_SUSTAIN_2,
   MOD_DST_RELEASE_2,
+  // Output FX into the filter board (appended to keep patch compatibility).
+  MOD_DST_DRIVE,
+  MOD_DST_FOLD,
   MOD_DST_LAST
 };
 
@@ -319,6 +322,14 @@ enum OscillatorAlgorithm {
   WAVEFORM_CZ_RESO_SAW_HP,
   WAVEFORM_CZ_RESO_PLS_LP,
   WAVEFORM_CZ_RESO_PLS_HP,
+  // Braids-inspired additions (appended to keep patch compatibility).
+  WAVEFORM_MORPH,
+  WAVEFORM_SYNC_SAW,
+  WAVEFORM_SYNC_SQUARE,
+  WAVEFORM_SINE_FOLD,
+  WAVEFORM_TRIPLE_SAW,
+  WAVEFORM_TRIPLE_SQUARE,
+  WAVEFORM_VOSIM,
   WAVEFORM_LAST
 };
 

@@ -58,7 +58,7 @@ static inline uint8_t S16ShiftRight8(int16_t value) {
 
 #ifdef USE_OPTIMIZED_OP
 
-static inline uint24c_t U24AddC(uint24c_t a, uint24_t b) {
+static inline __attribute__((always_inline)) uint24c_t U24AddC(uint24c_t a, uint24_t b) {
   uint16_t a_int = a.integral;
   uint16_t b_int = b.integral;
   uint8_t a_frac = a.fractional;
@@ -147,7 +147,7 @@ static inline uint24_t U24ShiftLeft(uint24_t a) {
   return result;
 }
 
-static inline uint8_t S16ClipU8(int16_t value) {
+static inline __attribute__((always_inline)) uint8_t S16ClipU8(int16_t value) {
   uint8_t result;
   asm(
     "mov %0, %A1"   "\n\t"  // by default, copy the value.
@@ -157,17 +157,17 @@ static inline uint8_t S16ClipU8(int16_t value) {
     "rjmp .+4"      "\n\t"  // and jump.
     "breq .+2"      "\n\t"  // if null, skip
     "ldi %0, 255"   "\n\t"  // set to 255
-    : "=r" (result)
+    : "=&d" (result)
     : "a" (value)
   );
   return result;
 }
 
-static inline int8_t S16ClipS8(int16_t value) {
+static inline __attribute__((always_inline)) int8_t S16ClipS8(int16_t value) {
   return S16ClipU8(value + 128) + 128;
 }
 
-static inline uint8_t U8Mix(uint8_t a, uint8_t b, uint8_t balance) {
+static inline __attribute__((always_inline)) uint8_t U8Mix(uint8_t a, uint8_t b, uint8_t balance) {
   Word sum;
   asm(
     "mul %3, %2"      "\n\t"  // b * balance
@@ -184,7 +184,7 @@ static inline uint8_t U8Mix(uint8_t a, uint8_t b, uint8_t balance) {
   return sum.bytes[1];
 }
 
-static inline uint8_t U8Mix(
+static inline __attribute__((always_inline)) uint8_t U8Mix(
     uint8_t a, uint8_t b,
     uint8_t gain_a, uint8_t gain_b) {
   Word sum;
@@ -235,82 +235,26 @@ static inline uint16_t U8MixU16(uint8_t a, uint8_t b, uint8_t balance) {
   return sum.value;
 }
 
-static inline uint8_t U8U4MixU8(uint8_t a, uint8_t b, uint8_t balance) {
-  uint16_t sum;
-  asm(
-    "mul %2, %1"      "\n\t"  // b * balance
-    "movw %A3, r0"    "\n\t"  // to sum
-    "com %1"          "\n\t"  // 255 - balance
-    "subi %1, 240"    "\n\t"  // 15 - balance
-    "mul %0, %1"      "\n\t"  // a * (15 - balance)
-    "subi %1, 16"     "\n\t"
-    "com %1"          "\n\t"  // reset balance to its previous value
-    "add %A3, r0"     "\n\t"  // add to sum L
-    "adc %B3, r1"     "\n\t"  // add to sum H
-    "eor r1, r1"      "\n\t"  // reset r1 after multiplication
-    "andi %B3, 15"    "\n\t"  // keep 4 lowest bits of H
-    "andi %A3, 240"   "\n\t"  // keep 4 highest bits of L 
-    "or %B3, %A3"     "\n\t"  // copy 4 high bits of L to H -> LLLLHHHH
-    "swap %B3"        "\n\t"  // swap to get HHHHLLLL
-    "mov %0, %B3"     "\n\t"  // move to output
-    : "=r" (a)
-    : "a" (balance), "a" (b), "a" (sum)
-    );
-  return a;
+static inline __attribute__((always_inline)) uint8_t U8U4MixU8(uint8_t a, uint8_t b, uint8_t balance) {
+  return (static_cast<uint16_t>(a) * static_cast<uint8_t>(15 - balance) +
+          static_cast<uint16_t>(b) * balance) >> 4;
 }
 
-static inline uint16_t U8U4MixU12(uint8_t a, uint8_t b, uint8_t balance) {
-  uint16_t sum;
-  asm(
-    "mul %3, %2"      "\n\t"  // b * balance
-    "movw %A0, r0"    "\n\t"  // to sum
-    "com %2"          "\n\t"  // 255 - balance
-    "subi %2, 240"    "\n\t"  // 15 - balance
-    "mul %1, %2"      "\n\t"  // a * (15 - balance)
-    "subi %2, 16"     "\n\t"
-    "com %2"          "\n\t"  // reset balance to its previous value
-    "add %A0, r0"     "\n\t"  // add to sum L
-    "adc %B0, r1"     "\n\t"  // add to sum H
-    "eor r1, r1"      "\n\t"  // reset r1 after multiplication
-    : "&=r" (sum)
-    : "a" (a), "a" (balance), "a" (b)
-    );
-  return sum;
+static inline __attribute__((always_inline)) uint16_t U8U4MixU12(uint8_t a, uint8_t b, uint8_t balance) {
+  return static_cast<uint16_t>(a) * static_cast<uint8_t>(15 - balance) +
+      static_cast<uint16_t>(b) * balance;
 }
 
-static inline uint8_t U8ShiftLeft4(uint8_t a) {
-  uint8_t result;
-  asm(
-    "mov %0, %1"      "\n\t"
-    "swap %0"         "\n\t"
-    "andi %0, 240"     "\n\t"
-    : "=r" (result)
-    : "a" (a)
-    );
-  return result;
+static inline __attribute__((always_inline)) uint8_t U8ShiftLeft4(uint8_t a) {
+  return a << 4;
 }
 
-static inline uint8_t U8Swap4(uint8_t a) {
-  uint8_t result;
-  asm(
-    "mov %0, %1"      "\n\t"
-    "swap %0"         "\n\t"
-    : "=r" (result)
-    : "a" (a)
-    );
-  return result;
+static inline __attribute__((always_inline)) uint8_t U8Swap4(uint8_t a) {
+  return (a << 4) | (a >> 4);
 }
 
-static inline uint8_t U8ShiftRight4(uint8_t a) {
-  uint8_t result;
-  asm(
-    "mov %0, %1"      "\n\t"
-    "swap %0"         "\n\t"
-    "andi %0, 15"     "\n\t"
-    : "=r" (result)
-    : "a" (a)
-    );
-  return result;
+static inline __attribute__((always_inline)) uint8_t U8ShiftRight4(uint8_t a) {
+  return a >> 4;
 }
 
 static inline uint16_t U16ShiftRight4(uint16_t a) {
@@ -332,7 +276,7 @@ static inline uint16_t U16ShiftRight4(uint16_t a) {
 }
 
 
-static inline uint8_t U8U8MulShift8(uint8_t a, uint8_t b) {
+static inline __attribute__((always_inline)) uint8_t U8U8MulShift8(uint8_t a, uint8_t b) {
   uint8_t result;
   asm(
     "mul %1, %2"      "\n\t"
@@ -344,7 +288,7 @@ static inline uint8_t U8U8MulShift8(uint8_t a, uint8_t b) {
   return result;
 }
 
-static inline int8_t S8U8MulShift8(int8_t a, uint8_t b) {
+static inline __attribute__((always_inline)) int8_t S8U8MulShift8(int8_t a, uint8_t b) {
   uint8_t result;
   asm(
     "mulsu %1, %2"    "\n\t"
@@ -356,7 +300,7 @@ static inline int8_t S8U8MulShift8(int8_t a, uint8_t b) {
   return result;
 }
 
-static inline int16_t S8U8Mul(int8_t a, uint8_t b) {
+static inline __attribute__((always_inline)) int16_t S8U8Mul(int8_t a, uint8_t b) {
   int16_t result;
   asm(
     "mulsu %1, %2"    "\n\t"
@@ -368,7 +312,7 @@ static inline int16_t S8U8Mul(int8_t a, uint8_t b) {
   return result;
 }
 
-static inline int16_t S8S8Mul(int8_t a, int8_t b) {
+static inline __attribute__((always_inline)) int16_t S8S8Mul(int8_t a, int8_t b) {
   int16_t result;
   asm(
     "muls %1, %2"    "\n\t"
@@ -380,7 +324,7 @@ static inline int16_t S8S8Mul(int8_t a, int8_t b) {
   return result;
 }
 
-static inline uint16_t U8U8Mul(uint8_t a, uint8_t b) {
+static inline __attribute__((always_inline)) uint16_t U8U8Mul(uint8_t a, uint8_t b) {
   uint16_t result;
   asm(
     "mul %1, %2"    "\n\t"
@@ -392,7 +336,7 @@ static inline uint16_t U8U8Mul(uint8_t a, uint8_t b) {
   return result;
 }
 
-static inline int8_t S8S8MulShift8(int8_t a, int8_t b) {
+static inline __attribute__((always_inline)) int8_t S8S8MulShift8(int8_t a, int8_t b) {
   uint8_t result;
   asm(
     "muls %1, %2"    "\n\t"
@@ -407,32 +351,12 @@ static inline int8_t S8S8MulShift8(int8_t a, int8_t b) {
 // The code generated by gcc for >> 6 is short but uses a loop. This saves
 // a couple of cycles. Note that this solution only works for operands with
 // a 14-bits resolution.
-static inline uint8_t U14ShiftRight6(uint16_t value) {
-  uint8_t b = value >> 8;
-  uint8_t a = value & 0xff;
-  uint8_t result;
-  asm(
-    "add %1, %1"       "\n\t"
-    "adc %2, %2"       "\n\t"
-    "add %1, %1"       "\n\t"
-    "adc %2, %2"       "\n\t"
-    : "=r" (result)
-    : "a" (a), "0" (b)
-  );
-  return result;
+static inline __attribute__((always_inline)) uint8_t U14ShiftRight6(uint16_t value) {
+  return static_cast<uint16_t>(value << 2) >> 8;
 }
 
-static inline uint8_t U15ShiftRight7(uint16_t value) {
-  uint8_t b = value >> 8;
-  uint8_t a = value & 0xff;
-  uint8_t result;
-  asm(
-    "add %1, %1"       "\n\t"
-    "adc %2, %2"       "\n\t"
-    : "=r" (result)
-    : "a" (a), "0" (b)
-  );
-  return result;
+static inline __attribute__((always_inline)) uint8_t U15ShiftRight7(uint16_t value) {
+  return static_cast<uint16_t>(value << 1) >> 8;
 }
 
 static inline int16_t S16U16MulShift16(int16_t a, uint16_t b) {
@@ -460,7 +384,7 @@ static inline int16_t S16U16MulShift16(int16_t a, uint16_t b) {
   return result;
 }
 
-static inline uint16_t U16U16MulShift16(uint16_t a, uint16_t b) {
+static inline __attribute__((always_inline)) uint16_t U16U16MulShift16(uint16_t a, uint16_t b) {
   uint16_t result;
   uint16_t tmp;
   asm(
@@ -484,7 +408,7 @@ static inline uint16_t U16U16MulShift16(uint16_t a, uint16_t b) {
   return result;
 }
 
-static inline int16_t S16U8MulShift8(int16_t a, uint8_t b) {
+static inline __attribute__((always_inline)) int16_t S16U8MulShift8(int16_t a, uint8_t b) {
   int16_t result;
   asm(
     "eor %B0, %B0"    "\n\t"
@@ -500,7 +424,7 @@ static inline int16_t S16U8MulShift8(int16_t a, uint8_t b) {
   return result;
 }
 
-static inline uint16_t U16U8MulShift8(uint16_t a, uint8_t b) {
+static inline __attribute__((always_inline)) uint16_t U16U8MulShift8(uint16_t a, uint8_t b) {
   uint16_t result;
   asm(
     "eor %B0, %B0"    "\n\t"

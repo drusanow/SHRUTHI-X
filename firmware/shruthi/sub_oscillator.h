@@ -33,11 +33,11 @@ class SubOscillator {
  public:
   SubOscillator() { }
 
-  static inline void set_increment(uint24_t increment) {
+  static inline __attribute__((always_inline)) void set_increment(uint24_t increment) {
     phase_increment_ = increment;
   }
 
-  static inline void Render(uint8_t shape, uint8_t* buffer, uint8_t amount) {
+  static inline __attribute__((always_inline)) void Render(uint8_t shape, uint8_t* buffer, uint8_t amount) {
     uint24_t increment = phase_increment_;
     if (shape >= 3) {
       increment = U24ShiftRight(increment);
@@ -47,17 +47,20 @@ class SubOscillator {
     uint8_t pulse_width = shape == 0 ? 0x80 : 0x40;
     uint8_t sub_gain = amount;
     uint8_t mix_gain = ~sub_gain;
+    uint24_t phase = phase_;  // Work on a local copy (register allocated).
     while (size--) {
-      phase_ = U24Add(phase_, increment);
+      phase = U24Add(phase, increment);
       uint8_t v;
       if (shape != 1) {
-        v = static_cast<uint8_t>(phase_.integral >> 8) < pulse_width ? 0 : 255;
+        v = static_cast<uint8_t>(phase.integral >> 8) < pulse_width ? 0 : 255;
       } else {
-        uint8_t tri = phase_.integral >> 7;
-        v = phase_.integral & 0x8000 ? tri : ~tri;
+        uint8_t tri = phase.integral >> 7;
+        v = phase.integral & 0x8000 ? tri : ~tri;
       }
-      *buffer++ = U8Mix(*buffer, v, mix_gain, sub_gain);
+      *buffer = U8Mix(*buffer, v, mix_gain, sub_gain);
+      ++buffer;
     }
+    phase_ = phase;
   }
 
  private:

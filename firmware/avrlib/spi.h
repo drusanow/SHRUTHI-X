@@ -81,63 +81,63 @@ class SpiMaster {
     SPCR = configuration;
   }
   
-  static inline void PullUpMISO() {
+  static inline __attribute__((always_inline)) void PullUpMISO() {
     SpiMISO::High();
   }
   
-  static inline void Begin() {
+  static inline __attribute__((always_inline)) void Begin() {
     SlaveSelect::Low();
   }
 
-  static inline void End() {
+  static inline __attribute__((always_inline)) void End() {
     SlaveSelect::High();
   }
   
-  static inline void Strobe() {
+  static inline __attribute__((always_inline)) void Strobe() {
     SlaveSelect::High();
     SlaveSelect::Low();
   }
 
-  static inline void Write(uint8_t v) {
+  static inline __attribute__((always_inline)) void Write(uint8_t v) {
     Begin();
     Send(v);
     End();
   }
   
-  static inline uint8_t Read() {
+  static inline __attribute__((always_inline)) uint8_t Read() {
     Begin();
     uint8_t result = Receive();
     End();
     return result;
   }
   
-  static inline void Send(uint8_t v) {
+  static inline __attribute__((always_inline)) void Send(uint8_t v) {
     Overwrite(v);
     Wait();
   }
   
-  static inline uint8_t Receive() {
+  static inline __attribute__((always_inline)) uint8_t Receive() {
     Send(0xff);
     return ImmediateRead();
   }
   
-  static inline uint8_t ImmediateRead() {
+  static inline __attribute__((always_inline)) uint8_t ImmediateRead() {
     return SPDR;
   }
   
-  static inline void Wait() {
+  static inline __attribute__((always_inline)) void Wait() {
     while (!TransferComplete::value());
   }
   
-  static inline void OptimisticWait() {
+  static inline __attribute__((always_inline)) void OptimisticWait() {
     Wait();
   }
   
-  static inline void Overwrite(uint8_t v) {
+  static inline __attribute__((always_inline)) void Overwrite(uint8_t v) {
     SPDR = v;
   }
 
-  static inline void WriteWord(uint8_t a, uint8_t b) {
+  static inline __attribute__((always_inline)) void WriteWord(uint8_t a, uint8_t b) {
     Begin();
     Send(a);
     Send(b);
@@ -171,19 +171,19 @@ class SpiSlave {
     SPCR = configuration;
   }
   
-  static inline void Reply(uint8_t value) {
+  static inline __attribute__((always_inline)) void Reply(uint8_t value) {
     SPDR = value;
   }
   
-  static inline uint8_t readable() {
+  static inline __attribute__((always_inline)) uint8_t readable() {
     return TransferComplete::value();
   }
   
-  static inline uint8_t ImmediateRead() {
+  static inline __attribute__((always_inline)) uint8_t ImmediateRead() {
     return SPDR;
   }
   
-  static inline uint8_t Read() {
+  static inline __attribute__((always_inline)) uint8_t Read() {
     while (!readable());
     return ImmediateRead();
   }
@@ -200,10 +200,10 @@ template<typename XckPort,
          typename TxReadyBit,
          typename DataRegister>
 struct UartSpiPort {
-  static inline uint8_t tx_ready() { return TxReadyBit::value(); }
-  static inline uint8_t data() { return *DataRegister::ptr(); }
-  static inline void set_data(uint8_t value) { *DataRegister::ptr() = value; }
-  static inline void Setup(uint16_t rate) {
+  static inline __attribute__((always_inline)) uint8_t tx_ready() { return TxReadyBit::value(); }
+  static inline __attribute__((always_inline)) uint8_t data() { return *DataRegister::ptr(); }
+  static inline __attribute__((always_inline)) void set_data(uint8_t value) { *DataRegister::ptr() = value; }
+  static inline __attribute__((always_inline)) void Setup(uint16_t rate) {
     *PrescalerRegister::ptr() = 0;
     XckPort::set_mode(DIGITAL_OUTPUT);
     TxPort::set_mode(DIGITAL_OUTPUT);
@@ -260,41 +260,41 @@ class UartSpiMaster {
     Port::Setup((speed / 2) - 1);
   }
 
-  static inline void Begin() {
+  static inline __attribute__((always_inline)) void Begin() {
     SlaveSelect::Low();
   }
 
-  static inline void End() {
+  static inline __attribute__((always_inline)) void End() {
     SlaveSelect::High();
   }
   
-  static inline void Strobe() {
+  static inline __attribute__((always_inline)) void Strobe() {
     SlaveSelect::High();
     SlaveSelect::Low();
   }
 
-  static inline void Write(uint8_t v) {
+  static inline __attribute__((always_inline)) void Write(uint8_t v) {
     Begin();
     Send(v);
     End();
   }
   
-  static inline void Send(uint8_t v) {
+  static inline __attribute__((always_inline)) void Send(uint8_t v) {
     Overwrite(v);
     Wait();
   }
 
-  static inline void Wait() {
+  static inline __attribute__((always_inline)) void Wait() {
     while (!Port::tx_ready());
   }
   
-  static inline void OptimisticWait() { }
+  static inline __attribute__((always_inline)) void OptimisticWait() { }
   
-  static inline void Overwrite(uint8_t v) {
+  static inline __attribute__((always_inline)) void Overwrite(uint8_t v) {
     Port::set_data(v);
   }
   
-  static inline void WriteWord(uint8_t a, uint8_t b) {
+  static inline __attribute__((always_inline)) void WriteWord(uint8_t a, uint8_t b) {
     Begin();
     Send(a);
     Send(b);
