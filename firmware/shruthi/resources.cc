@@ -21,7 +21,7 @@
 // make resources
 
 
-#include "shruthi\resources.h"
+#include "shruthi/resources.h"
 
 namespace shruthi {
 
