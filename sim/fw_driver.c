@@ -11,8 +11,19 @@
 #include "simavr/avr_uart.h"
 #include "simavr/sim_irq.h"
 #include "simavr/sim_interrupts.h"
+#include "simavr/sim_io.h"
 
 typedef struct { unsigned long t; int n; unsigned char b[64]; } Ev;
+
+// simavr 1.6 completes every SPI byte after a fixed ~100us (2000 cycles),
+// whereas the real chip at fosc/4 takes 8 x 4 = 32 cycles. That inflated the
+// cost of the LED/switch shift-register writes ~60x. Unless SLOWSPI is set,
+// watch SPDR writes (chained after simavr's own handler) and raise SPIF after
+// 32 cycles.
+static unsigned long long spi_done_at = 0;
+static void spdr_write(struct avr_t* avr, avr_io_addr_t addr, uint8_t v, void* param) {
+  spi_done_at = avr->cycle + 32;
+}
 int main(int argc, char** argv) {
   elf_firmware_t f; memset(&f, 0, sizeof f);
   if (elf_read_firmware(argv[1], &f)) { fprintf(stderr, "elf\n"); return 1; }
@@ -27,6 +38,7 @@ int main(int argc, char** argv) {
   flags &= ~AVR_UART_FLAG_STDIO;
   avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0'), &flags);
   avr_irq_t* rx = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), UART_IRQ_INPUT);
+  if (!getenv("SLOWSPI")) avr_register_io_write(avr, 0x4e, spdr_write, NULL);
 
   unsigned pb = strtoul(argv[2], 0, 16) / 2;   // word address -> pc is byte addr in simavr
   pb = strtoul(argv[2], 0, 16);
@@ -81,6 +93,7 @@ int main(int argc, char** argv) {
     }
     if (next_t1 && avr->cycle >= next_t1) { next_t1 = 0; if (avr->data[0x6f] & 1) avr_raise_interrupt(avr, t1ovf); }
     if (poke_addr && avr->cycle >= 30000000ULL) { avr->data[poke_addr] = poke_val; poke_addr = 0; }
+    if (spi_done_at && avr->cycle >= spi_done_at) { avr->data[0x4d] |= 0x80; spi_done_at = 0; }
     int st = avr_run(avr);
     if (st == cpu_Done || st == cpu_Crashed) { fprintf(stderr, "cpu stopped state=%d pc=%04x\n", st, avr->pc); break; }
     uint16_t sp = avr->data[0x5d] | (avr->data[0x5e] << 8);

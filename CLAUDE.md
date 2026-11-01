@@ -7,6 +7,7 @@ Custom firmware for a Mutable Instruments **Shruthi-1** with the **Polivoks filt
 
 | Path | What |
 |---|---|
+| `firmware/bass/` | **Shruthi BASS**: new 3-oscillator bass synth firmware (own engine, editor, panel, asm mixer + reverb), reusing YAM's hardware layer and oscillators via `bass/shared.cc` (compiled with `-DBASS_BUILD`). Spec + measured budgets: `docs/bass-synth-spec.md`. Build: `make bass`, CPU table: `make bass-prof`. |
 | `firmware/` | Full YAM source tree (`shruthi/` app, `avrlib/` = vendored pichenettes/avril, `tools/` = avril-firmware_tools). Git history: upstream baseline → gcc-7 build fixes → our changes. `git diff HEAD~1 -- firmware` style diffs show exactly what we changed. |
 | `sim/` | simavr harness: `driver.c` (oscillator micro-bench), `fw_driver.c` (whole-firmware run with Timer2/Timer1 interrupt emulation, glitch counter, PC histogram, audio capture, NRPN via MIDI scripts). |
 | `sim/scenarios/` | MIDI scripts (`<ms> <hex bytes>` per line). Make new ones with `mkmidi.py`. |
@@ -39,6 +40,11 @@ python3 mkmidi.py scenarios/X.txt "0=45,4=1,8=32" 48                       # NRP
 
 Web emulator: `cd web && npm install && python3 assemble.py` → open `shruthi-bench.html`. `npx esbuild avr-entry.js --bundle --format=iife --global-name=avr8js --minify > avr8js.iife.js` regenerates the bundle (reproduces the committed file exactly). Playwright tests: `node pwtest.mjs`, `node audiotest.mjs`.
 
+## Simulator notes
+
+- `fw_driver` raises SPIF 32 cycles after each SPDR write (real fosc/4 timing). Stock simavr 1.6 takes ~2000 cycles per SPI byte, which inflated the LED/switch shift-register cost ~60x in all earlier measurements (YAM's worst block 17.8k -> 13.5k). `SLOWSPI=1` restores the old behaviour.
+- `prof.sh` groups `shruthi::` DSP symbols as "dsp"; bass engine symbols land in "other" — read the per-function list, and `pb_max` (worst FillAudioBuffer incl. ISRs, budget 20480) for the verdict.
+
 ## Hard rules (things that broke before — do not regress)
 
 1. **`-fno-toplevel-reorder` must stay in `EXTRA_DEFINES`.** `Part::data_access_byte_` indexes `patch_` (100 B), sequencer settings (42 B) and system settings (15 B) as one contiguous array. gcc ≥ 5 reorders statics → every knob edit/NRPN silently writes the wrong byte. After any change touching `part.cc`/statics, verify NRPN edits in the sim.
@@ -50,7 +56,9 @@ Web emulator: `cd web && npm install && python3 assemble.py` → open `shruthi-b
 7. **`resources.cc/.h` are edited by hand** (upstream generator is Python 2). Keep `resources/strings.py` in sync; use `tools/add_strings.py`. String IDs are referenced by number in many places.
 8. **Waveform enum is persisted in patches.** Only append (after `VOSIM = 50`); never renumber. UI order lives in `oscillator_shape_map` in `editor.cc` (bounded by `sizeof`). Mod destinations likewise: `MOD_DST_DRIVE = 27`, `MOD_DST_FOLD = 28`, append only.
 9. **Fast-PWM build:** Timer1 mode 14, `ICR1 = 254`, phase-locked to Timer2 via `TCNT1 = 105 + b + 6`; VCA pin disconnected at 0; output pre-correction `corr = (hb_prev − hb_next)/8`, `hb = (v·(255−v))>>8`. Don't use plain 8-bit fast PWM (256-cycle period drifts against the 510-cycle sample clock).
-10. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
+10. **Bass reverb numerics:** products truncate toward zero and halvings round toward zero. Floor rounding left a DC fixed point (-9); round-to-nearest left a ±6 LSB limit cycle. Check tails decay to exact 0 after any reverb change (`scenarios/bass/tail.txt`).
+11. **Bass mixer asm (`MixFour`):** `clr` before `add`, never between `add`/`adc` (clears carry); r1 holds the product after `mulsu`, so it is not a zero register there. `mulsu` operands must be r16–r23 (constraint "a").
+12. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
 
 ## Hardware facts (ATmega644p @ 20 MHz)
 

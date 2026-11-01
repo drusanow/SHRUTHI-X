@@ -1,0 +1,68 @@
+// Shruthi BASS firmware: mono voice engine.
+
+#ifndef BASS_ENGINE_H_
+#define BASS_ENGINE_H_
+
+#include "avrlib/base.h"
+#include "bass/patch.h"
+
+namespace bass {
+
+static const uint8_t kNumShapes = 22;
+
+class Engine {
+ public:
+  static void Init();
+  static void ProcessBlock();  // renders one 40-sample block into audio_out
+
+  static void NoteOn(uint8_t note, uint8_t velocity);
+  static void NoteOff(uint8_t note);
+  static void AllNotesOff();
+  static void PitchBend(uint16_t value);
+
+  static void SetParameter(uint8_t offset, uint8_t value);
+  static uint8_t GetParameter(uint8_t offset);
+
+  static const Patch& patch() { return patch_; }
+  static Patch* mutable_patch() { return &patch_; }
+
+  // Control voltages for the analog board, updated once per block.
+  static uint8_t cutoff() { return cutoff_; }
+  static uint8_t resonance() { return resonance_; }
+  static uint8_t vca() { return vca_; }
+  static uint8_t pvk_routing_byte() {
+    // bit 2: Polivoks low-pass mode; bits 1/0: CV1/CV2 outputs idle.
+    return (patch_.filter_mode == FILTER_LP ? 4 : 0) | 3;
+  }
+  static uint8_t gate() { return gate_; }
+
+ private:
+  static void UpdateControl();
+  static void RenderOscillators();
+  static void Mix();
+
+  static Patch patch_;
+
+  static int16_t pitch_value_;
+  static int16_t pitch_target_;
+  static int16_t pitch_bend_;
+  static int16_t pitch_env_value_;
+  static uint8_t velocity_;
+  static uint8_t gate_;
+
+  static uint16_t lfo_phase_;
+  static int8_t lfo_value_;
+  static uint8_t lfo_sh_;
+
+  static uint8_t cutoff_;
+  static uint8_t resonance_;
+  static uint8_t vca_;
+  static uint8_t digital_gain_;
+  static uint8_t digital_gain_target_;
+
+  DISALLOW_COPY_AND_ASSIGN(Engine);
+};
+
+}  // namespace bass
+
+#endif  // BASS_ENGINE_H_

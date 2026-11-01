@@ -17,7 +17,12 @@
 
 namespace shruthi {
 
+#ifdef BASS_BUILD
+// The bass firmware never selects the RAM wavetable shape: reclaim the 1kB.
+uint8_t user_wavetable[1];
+#else
 uint8_t user_wavetable[129 * 8 + 1];
+#endif
 
 #define UPDATE_PHASE \
   if (*sync_input_++) { \

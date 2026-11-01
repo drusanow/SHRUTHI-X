@@ -1,0 +1,63 @@
+// Shruthi BASS firmware: page-based editor.
+//
+// Six buttons = six page groups; pressing a button again steps through the
+// pages of its group. The four pots always edit the four parameters shown on
+// screen. The encoder nudges the focused parameter (the last pot moved);
+// click moves the focus, long press reloads the init patch.
+
+#ifndef BASS_EDITOR_H_
+#define BASS_EDITOR_H_
+
+#include "avrlib/base.h"
+
+namespace bass {
+
+enum ParamType {
+  PT_UNSIGNED,
+  PT_SIGNED,
+  PT_SHAPE,
+  PT_SUB_SHAPE,
+  PT_FILTER_MODE,
+  PT_LFO_SHAPE,
+  PT_ON_OFF,
+};
+
+struct ParamDef {
+  uint8_t offset;
+  uint8_t type;
+  int8_t min;
+  int8_t max;
+  char label[4];
+};
+
+struct PageDef {
+  uint8_t group;
+  char name[8];
+  ParamDef params[4];
+};
+
+class Editor {
+ public:
+  static void Init();
+  static void OnSwitch(uint8_t index);
+  static void OnPot(uint8_t index, uint8_t value);
+  static void OnEncoder(int8_t increment);
+  static void OnClick(uint8_t long_press);
+  static bool Tick(uint16_t idle_ms);
+  static void Refresh();
+  static uint8_t leds();
+
+ private:
+  static void LoadPage();
+  static void ChangeValue(uint8_t index, int16_t value);
+  static void FormatValue(const ParamDef& p, uint8_t raw, char* out);
+
+  static uint8_t page_;
+  static uint8_t focus_;
+  static uint8_t flash_;
+  static PageDef current_;
+};
+
+}  // namespace bass
+
+#endif  // BASS_EDITOR_H_

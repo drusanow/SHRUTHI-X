@@ -13,7 +13,14 @@
 - Does the browser emulator now produce sound for David? (v3 page: integer rate 39216, resume-on-interaction, status chip.)
 - First hardware flash: bootloader entry switch, any `!` (underrun) on real patches, fast-PWM build behaviour with the Polivoks.
 
-## Next: "start from scratch" — new sounds, waveforms, UI
+## Shruthi BASS (new firmware) — in progress
+
+Decided with David: rewrite as a bass synth — **3 fully featured oscillators, detailed wavetables for non-bass sounds, dense reverb**; no sequencer/arp/other engines. Spec, measured budgets and stages: `docs/bass-synth-spec.md`.
+
+- Stage 1 ✓ (sim-verified): skeleton engine/editor/panel, asm mixer, asm reverb (177 cyc/tick, tails decay to silence), 37 KB flash, 2.2 KB RAM.
+- Stage 2 next: CPU pass (asm ISR, fused reverb output, sub in mixer) + band-limited wavetable oscillator and table generator. Goal: 3 wavetables + reverb under 20.5k/block.
+
+## Earlier plan (YAM-based): new sounds, waveforms, UI
 
 Agreed direction: firmware first, then a patch bank designed for it. Deliver one firmware `.syx` + one patch-bank `.syx`, both loadable in the emulator first.
 
