@@ -74,16 +74,23 @@ export class Shruthi {
     this.switchByte = 0xff;
     // LEDs: the last byte shifted out while the I/O enable line (PD2) is low
     // is latched into the LED shift register when PD2 goes high again.
+    // The byte before it goes to the filter board's mode register (Polivoks:
+    // bit 2 = low-pass, else band-pass).
     this.leds = 0;
-    this.ioActive = false; this.ioCount = 0; this.ioLast = 0;
+    this.filterByte = 0;
+    this.ioActive = false; this.ioCount = 0; this.ioLast = 0; this.ioPrev = 0;
     this.spi.onByte = (value) => {
-      if (this.ioActive) { this.ioCount++; this.ioLast = value; }
+      if (this.ioActive) { this.ioCount++; this.ioPrev = this.ioLast; this.ioLast = value; }
       cpu.addClockEvent(() => this.spi.completeTransfer(this.switchByte), this.spi.transferCycles);
     };
     this.portD.addListener((value, old) => {
       const was = old & 0x04, now = value & 0x04;
       if (was && !now) { this.ioActive = true; this.ioCount = 0; }
-      else if (!was && now) { if (this.ioActive && this.ioCount) this.leds = this.ioLast; this.ioActive = false; }
+      else if (!was && now) {
+        if (this.ioActive && this.ioCount) this.leds = this.ioLast;
+        if (this.ioActive && this.ioCount >= 2) this.filterByte = this.ioPrev;
+        this.ioActive = false;
+      }
     });
     // Encoder A/B and click idle high (pull-ups).
     this.encoderState = 0;

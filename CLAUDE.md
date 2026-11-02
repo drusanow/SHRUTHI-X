@@ -7,7 +7,7 @@ Custom firmware for a Mutable Instruments **Shruthi-1** with the **Polivoks filt
 
 | Path | What |
 |---|---|
-| `firmware/bass/` | **Shruthi BASS**: new 3-oscillator bass synth firmware (own engine, editor, panel, asm mixer + reverb), reusing YAM's hardware layer and oscillators via `bass/shared.cc` (compiled with `-DBASS_BUILD`). Spec + measured budgets: `docs/bass-synth-spec.md`. Build: `make bass`, CPU table: `make bass-prof`. |
+| `firmware/bass/` | **Shruthi BASS**: new 3-oscillator bass synth firmware (own engine, editor, panel, asm mixer + reverb), reusing YAM's hardware layer and oscillators via `bass/shared.cc` (compiled with `-DBASS_BUILD`). Spec + measured budgets: `docs/bass-synth-spec.md`. Build: `make bass`, CPU table: `make bass-prof`, emulator page: `make web-bass`. |
 | `firmware/` | Full YAM source tree (`shruthi/` app, `avrlib/` = vendored pichenettes/avril, `tools/` = avril-firmware_tools). Git history: upstream baseline → gcc-7 build fixes → our changes. `git diff HEAD~1 -- firmware` style diffs show exactly what we changed. |
 | `sim/` | simavr harness: `driver.c` (oscillator micro-bench), `fw_driver.c` (whole-firmware run with Timer2/Timer1 interrupt emulation, glitch counter, PC histogram, audio capture, NRPN via MIDI scripts). |
 | `sim/scenarios/` | MIDI scripts (`<ms> <hex bytes>` per line). Make new ones with `mkmidi.py`. |
@@ -58,7 +58,10 @@ Web emulator: `cd web && npm install && python3 assemble.py` → open `shruthi-b
 9. **Fast-PWM build:** Timer1 mode 14, `ICR1 = 254`, phase-locked to Timer2 via `TCNT1 = 105 + b + 6`; VCA pin disconnected at 0; output pre-correction `corr = (hb_prev − hb_next)/8`, `hb = (v·(255−v))>>8`. Don't use plain 8-bit fast PWM (256-cycle period drifts against the 510-cycle sample clock).
 10. **Bass reverb numerics:** products truncate toward zero and halvings round toward zero. Floor rounding left a DC fixed point (-9); round-to-nearest left a ±6 LSB limit cycle. Check tails decay to exact 0 after any reverb change (`scenarios/bass/tail.txt`).
 11. **Bass mixer asm (`MixFour`):** `clr` before `add`, never between `add`/`adc` (clears carry); r1 holds the product after `mulsu`, so it is not a zero register there. `mulsu` operands must be r16–r23 (constraint "a").
-12. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
+12. **Bass shared-code guards:** YAM files compiled into the bass build change only under `#ifdef BASS_BUILD` (user wavetable size, naive low-note saw/PWM, sync threshold, `BASS_UNUSED` fn_table stubs, `wav_res_waves` dropped from `waveform_table`, wavequence dispatch). `make check` must keep passing.
+13. **Bass asm buffers:** `bass_audio_buf` (aligned 128), `bass_midi_buf` (aligned 32), shaper tables and reverb memory (aligned 256) rely on alignment for carry-free addressing. The audio ring is 120 bytes (3 blocks) so blocks never wrap. The ISR is naked: it may only touch r24, r25, r30, r31 and SREG.
+14. **Bass wavetables** are generated: edit `tools/bass_wavetables.py`, never `bass/wavetables.cc`. One array per table (AVR objects are limited to 32 KB).
+15. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
 
 ## Hardware facts (ATmega644p @ 20 MHz)
 

@@ -18,7 +18,8 @@
 Decided with David: rewrite as a bass synth — **3 fully featured oscillators, detailed wavetables for non-bass sounds, dense reverb**; no sequencer/arp/other engines. Spec, measured budgets and stages: `docs/bass-synth-spec.md`.
 
 - Stage 1 ✓ (sim-verified): skeleton engine/editor/panel, asm mixer, asm reverb (177 cyc/tick, tails decay to silence), 37 KB flash, 2.2 KB RAM.
-- Stage 2 next: CPU pass (asm ISR, fused reverb output, sub in mixer) + band-limited wavetable oscillator and table generator. Goal: 3 wavetables + reverb under 20.5k/block.
+- Stage 2 ✓ (sim-verified): asm ISR + own buffers, asm mixer with RAM shaper table (fold/drive free per sample), asm sub, naive saw/square below C3, 6 band-limited wavetables (generator + asm oscillator). All tested combinations fit (worst: sync at C6, 20.3k). Flash 55.2 KB. Emulator page `web/shruthi-bass.html`.
+- Stage 3 next: snappier envelopes, digital-VCA smoothing, µ-law reverb memory, 2 KB reverb.
 
 ## Earlier plan (YAM-based): new sounds, waveforms, UI
 

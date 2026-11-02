@@ -3,7 +3,7 @@
 
 function createLiveEngine(post) {
   let synth = null, running = false, simAhead = 0, lastWall = 0;
-  let speedSim = 0, speedWall = 0, lastLeds = -1, lastKey = '';
+  let speedSim = 0, speedWall = 0, lastLeds = -1, lastKey = '', lastFilter = -1;
   const SLICE = F_CPU * 0.01;               // 10ms of emulated time per slice
   const yieldTime = typeof window === 'undefined' ? 0 : 2;   // let the page breathe
   function loop() {
@@ -28,6 +28,7 @@ function createLiveEngine(post) {
       if (key !== lastKey) { lastKey = key; post({ type: 'lcd', ddram: synth.lcd.ddram.slice(), cgram: synth.lcd.cgram.slice() }); }
     }
     if (synth.leds !== lastLeds) { lastLeds = synth.leds; post({ type: 'leds', value: synth.leds }); }
+    if (synth.filterByte !== lastFilter) { lastFilter = synth.filterByte; post({ type: 'filter', value: synth.filterByte }); }
     setTimeout(loop, yieldTime);
   }
   function handle(m) {
@@ -35,7 +36,7 @@ function createLiveEngine(post) {
       if (m.type === 'boot') {
         synth = new Shruthi(avr8js, parseHex(m.hex));
         synth.capture = true; running = true; simAhead = 0; lastWall = performance.now();
-        lastLeds = -1; lastKey = '';
+        lastLeds = -1; lastKey = ''; lastFilter = -1;
         loop();
       } else if (!synth) {
         return;

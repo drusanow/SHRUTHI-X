@@ -436,7 +436,30 @@ void Oscillator::RenderDirtyPwm(uint8_t* buffer) {
 // ------- Polyblep Saw ------------------------------------------------------
 // Heavily inspired by Oliviers experimental implementation for STM but
 // dumbed down and much less generic (does not do polyblep for sync etc)
+#ifdef BASS_BUILD
+// Below this note a naive (non band-limited) edge is used: on an 8-bit
+// output the folded harmonics of a <= C3 saw/square are already below the
+// quantization floor (first alias ~ -43 dB), and it costs ~1/4 of the BLEP
+// version. Same phase and one-sample output delay as the BLEP path, so
+// crossing the threshold (glide) is seamless.
+static const uint8_t kNaiveBelowNote = 48;
+#endif
+
 void Oscillator::RenderPolyBlepSaw(uint8_t* buffer) {
+#ifdef BASS_BUILD
+  if (note_ < kNaiveBelowNote) {
+    uint8_t mod = parameter_;
+    uint8_t next = data_.output_sample;
+    BEGIN_SAMPLE_LOOP
+      UPDATE_PHASE_MORE_REGISTERS
+      *buffer++ = next;
+      uint8_t hi = phase.integral >> 8;
+      next = (phase.integral < 0x8000) ? hi : hi - mod;
+    END_SAMPLE_LOOP
+    data_.output_sample = next;
+    return;
+  }
+#endif
   
   // calculate (1/increment) for later multiplication with current phase
   CALCULATE_DIVISION_FACTOR(phase_increment_.integral, quotient, quotient_shifts)
@@ -540,6 +563,19 @@ void Oscillator::RenderPolyBlepCSaw(uint8_t* buffer) {
 // Heavily inspired by Oliviers experimental implementation for STM but
 // dumbed down and much less generic (does not do polyblep for sync etc)
 void Oscillator::RenderPolyBlepPwm(uint8_t* buffer) {
+#ifdef BASS_BUILD
+  if (note_ < kNaiveBelowNote) {
+    uint8_t pw = 127 + (parameter_ < 127 ? parameter_ : 127);
+    uint8_t next = data_.output_sample;
+    BEGIN_SAMPLE_LOOP
+      UPDATE_PHASE_MORE_REGISTERS
+      *buffer++ = next;
+      next = (phase.integral >> 8) < pw ? 0 : 255;
+    END_SAMPLE_LOOP
+    data_.output_sample = next;
+    return;
+  }
+#endif
 
   // calculate (1/increment) for later multiplication with current phase
   CALCULATE_DIVISION_FACTOR(phase_increment_.integral, quotient, quotient_shifts)
@@ -774,7 +810,13 @@ void Oscillator::RenderSync(uint8_t* buffer) {
       0x2800 : slave_increment_32;
   // Above ~G5/G6 the slave is close to Nyquist anyway: skip the polyBLEP
   // corrections to stay within the CPU budget (like YAM's saw does).
+#ifdef BASS_BUILD
+  // The bass engine runs three oscillators plus reverb: both sync shapes go
+  // naive from C6 up to stay in budget.
+  uint8_t naive = note_ > 83;
+#else
   uint8_t naive = note_ > (shape_ == WAVEFORM_SYNC_SQUARE ? 79 : 91);
+#endif
   SyncBlepScales scales;
   ComputeBlepScale(increment, &scales.master_q, &scales.master_s);
   ComputeBlepScale(slave_increment, &scales.slave_q, &scales.slave_s);
@@ -956,6 +998,14 @@ void Oscillator::RenderVosim(uint8_t* buffer) {
 }
 
 /* static */
+// The bass firmware only offers a subset of shapes: stubbing the others out
+// lets the linker drop their code and data (wav_res_waves alone is 14 kB).
+#ifdef BASS_BUILD
+#define BASS_UNUSED(fn) &Oscillator::RenderSilence
+#else
+#define BASS_UNUSED(fn) fn
+#endif
+
 const Oscillator::RenderFn Oscillator::fn_table_[] PROGMEM = {
   &Oscillator::RenderSilence,
 
@@ -963,42 +1013,42 @@ const Oscillator::RenderFn Oscillator::fn_table_[] PROGMEM = {
   &Oscillator::RenderPolyBlepPwm,
   &Oscillator::RenderNewTriangle,
 
-  &Oscillator::RenderCzSaw,
+  BASS_UNUSED(&Oscillator::RenderCzSaw),
   &Oscillator::RenderCzResoSaw,
-  &Oscillator::RenderCzReso,
-  &Oscillator::RenderCzResoPulse,
-  &Oscillator::RenderCzReso,
+  BASS_UNUSED(&Oscillator::RenderCzReso),
+  BASS_UNUSED(&Oscillator::RenderCzResoPulse),
+  BASS_UNUSED(&Oscillator::RenderCzReso),
 
-  &Oscillator::RenderQuad,
+  BASS_UNUSED(&Oscillator::RenderQuad),
 
   &Oscillator::RenderFm,
 
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderSweepingWavetableRam,
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderSweepingWavetableRam),
 
-  &Oscillator::Render8BitLand,
-  &Oscillator::RenderCrushedSine,
-  &Oscillator::RenderDirtyPwm,
-  &Oscillator::RenderFilteredNoise,
+  BASS_UNUSED(&Oscillator::Render8BitLand),
+  BASS_UNUSED(&Oscillator::RenderCrushedSine),
+  BASS_UNUSED(&Oscillator::RenderDirtyPwm),
+  BASS_UNUSED(&Oscillator::RenderFilteredNoise),
 
-  &Oscillator::RenderVowel,
+  BASS_UNUSED(&Oscillator::RenderVowel),
   
-  &Oscillator::RenderInterpolatedWavetable,
-  &Oscillator::RenderSimpleWavetable,
-  &Oscillator::RenderQuad,
+  BASS_UNUSED(&Oscillator::RenderInterpolatedWavetable),
+  BASS_UNUSED(&Oscillator::RenderSimpleWavetable),
+  BASS_UNUSED(&Oscillator::RenderQuad),
   &Oscillator::RenderFm,
   &Oscillator::RenderPolyBlepCSaw,
   &Oscillator::RenderCzResoSaw,
   &Oscillator::RenderCzResoSaw,
-  &Oscillator::RenderCzResoPulse,
-  &Oscillator::RenderCzResoPulse,
+  BASS_UNUSED(&Oscillator::RenderCzResoPulse),
+  BASS_UNUSED(&Oscillator::RenderCzResoPulse),
 
   &Oscillator::RenderMorph,
   &Oscillator::RenderSync,

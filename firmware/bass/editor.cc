@@ -99,8 +99,9 @@ static const PageDef pages[kNumPages] PROGMEM = {
 
 static const prog_char shape_names[kNumShapes][5] PROGMEM = {
   "off", "saw", "sqr", "tri", "csaw", "mrph", "ssaw", "ssqr", "sfld", "3saw",
-  "fm", "czrs", "vosm", "wt1", "wt2", "wt3", "wt4", "wt5", "wt6", "wt7",
-  "wt8", "wt9",
+  "fm", "czrs", "vosm",
+  // wavetables
+  "wanl", "whrm", "wvoc", "wmtl", "wfld", "wdig",
 };
 static const prog_char sub_names[6][5] PROGMEM = {
   "sq1", "tr1", "pl1", "sq2", "tr2", "pl2",
@@ -114,6 +115,7 @@ static const prog_char on_off_names[2][5] PROGMEM = { "off", "on" };
 /* static */ uint8_t Editor::page_;
 /* static */ uint8_t Editor::focus_;
 /* static */ uint8_t Editor::flash_;
+/* static */ bool Editor::dirty_;
 /* static */ PageDef Editor::current_;
 
 static uint32_t flash_until;
@@ -129,7 +131,7 @@ void Editor::Init() {
 void Editor::LoadPage() {
   memcpy_P(&current_, &pages[page_], sizeof(PageDef));
   flash_ = 1;
-  flash_until = milliseconds() + 700;
+  flash_until = milliseconds() + 450;
 }
 
 /* static */
@@ -195,6 +197,10 @@ void Editor::OnClick(uint8_t long_press) {
 
 /* static */
 bool Editor::Tick(uint16_t idle_ms) {
+  if (dirty_ && idle_ms > 40) {
+    dirty_ = false;
+    return true;
+  }
   if (flash_ && milliseconds() > flash_until) {
     flash_ = 0;
     return true;

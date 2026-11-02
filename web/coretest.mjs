@@ -1,0 +1,17 @@
+import fs from 'fs';
+const src = fs.readFileSync('avr8js.iife.js','utf8') + '\n' + fs.readFileSync('shruthi-core.js','utf8').replace(/^export /gm,'') + '\nglobalThis.__x={Shruthi,parseHex,avr8js};';
+(0, eval)(src);
+const { Shruthi, parseHex, avr8js } = globalThis.__x;
+const s = new Shruthi(avr8js, parseHex(fs.readFileSync('fw_bass.hex','utf8')));
+s.capture = true;
+const F = 20e6;
+s.run(F * 1.0);
+const row = (r) => String.fromCharCode(...s.lcd.ddram.slice(r*64, r*64+16));
+console.log('boot LCD:', JSON.stringify(row(0)), JSON.stringify(row(1)));
+s.midi([0x90, 36, 100]); s.run(F * 0.3);
+console.log('TCCR1A', s.cpu.data[0x80].toString(16), 'OCR1A', s.cpu.data[0x88], 'OCR2B cut', s.cpu.data[0xb4], 'res', s.cpu.data[0xb3]);
+const c = s.controls.slice(-30); console.log('controls tail', c.join(','));
+s.switchByte = 0xff & ~0x10; s.run(F * 0.1); s.switchByte = 0xff; s.run(F * 0.2);
+console.log('after filter press:', JSON.stringify(row(0)), JSON.stringify(row(1)));
+s.run(F * 1.0);
+console.log('1s later:', JSON.stringify(row(0)), JSON.stringify(row(1)));

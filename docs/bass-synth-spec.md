@@ -12,9 +12,10 @@ It has no sequencer, no arpeggiator and no other engines.
 It reuses YAM's proven hardware layer and the oscillator code. Everything else is new and lives in `firmware/bass/`. It is flashed the same way as YAM, through the same bootloader, and you can always go back to YAM.
 
 **Status:**
-- **Stage 1 is done.** The skeleton runs in the simulator: MIDI notes drive three oscillators, sub, mixer, drive/fold, reverb and the Polivoks CVs.
+- **Stages 1 and 2 are done** (simulator-verified, see "Stage 2 results"). Every tested combination of three oscillators, sub, noise, fold, drive and reverb fits the CPU budget at every pitch.
 - **It has not been tested on hardware.**
-- **Stage 2 (CPU and oscillators) is next.**
+- **Browser emulator:** `web/bass.src.html` → `make web-bass` → `web/shruthi-bass.html`.
+- **Stage 3 (voice polish) is next.**
 
 ## Signal flow
 
@@ -31,6 +32,31 @@ sub  ─┘   (16-bit,                         └─ reverb on: digital VCA (en
   - The reverb sits before the analog filter. That's the only place it can go: the PWM output is the only audio path.
   - For tails to ring after note-off, the amplitude envelope is applied digitally before the reverb, and the analog VCA is held open.
   - The Polivoks filter therefore also shapes the tail. With a static cutoff that's "reverb into filter". With a filter envelope, the tail follows the filter.
+
+## Stage 2 results
+
+Worst 40-sample block in the simulator (ISR included, budget 20,480), `make bass-prof`:
+
+| Patch (all + sub) | C2 | C4 | C6 |
+|---|---|---|---|
+| 3 saws | 11.6k | | |
+| 3 saws + reverb | 15.7k | 18.1k | 18.4k |
+| 3 saws + noise/fold/drive + reverb | 16.2k | 18.6k | 18.9k |
+| 3 squares + reverb | 17.5k | 20.1k | 19.9k |
+| sync + 2 saws + reverb | 18.5k | 20.2k | 20.3k |
+| 3 crossfading wavetables + reverb | 18.0k | 17.9k | 17.8k |
+| 3 crossfading wavetables + noise/fold/drive + reverb | | | 18.3k |
+
+Lowest stack point leaves 858 bytes. Flash 55.2 KB of 64.5 KB (about 9 KB free for stages 3–4). RAM 3.3 KB static.
+
+What changed:
+- **Audio ISR** in hand-written asm with its own buffers (`bass/audio_io.h`): 120-byte ring = 3 blocks, so a block never wraps and the mixer stores with `st X+`. 77 → 62 cycles/sample.
+- **Mixer** (`MixFour`, asm): 4 sources + noise, s8 saturation, then one lookup in a RAM **shaper table** that bakes fold → drive → soft clip. Fold and drive cost nothing per sample; the spare table is rebuilt 32 entries per block (8 blocks) when their settings change, then swapped.
+- **Sub oscillator**: 3-register phase loop in asm, ~10 cycles/sample.
+- **Reverb output path**: per group of 4 samples, VCA gain stepped at 9.8 kHz, wet scaled once per tick, saturating 8-bit adds.
+- **Naive saw/square below C3** (`kNaiveBelowNote`, BASS_BUILD only): on an 8-bit output the first folded harmonic is ~ -43 dB, under the quantization floor. Same phase and one-sample delay as the BLEP path, so glides across the threshold are seamless. Sync goes naive from C6 up.
+- **Flash**: unused YAM renderers stubbed (`BASS_UNUSED`), old wave data dropped: 37 KB → 17.5 KB before the new tables.
+- **Wavetables**: `tools/bass_wavetables.py` → `bass/wavetables.{h,cc}`: 6 tables (analog, harmonic, vocal, metal, fold, digital) × 16 frames × 128 samples (+1 guard) × 3 mips (64/21/7 harmonics, switched at notes 64 and 80) = 37 KB. Oscillator `bass/wavetable_osc.h` (asm): ~54 cycles/sample crossfading, ~32 on a frame; output verified against the generator within ~1 LSB.
 
 ## Patch (56 bytes, NRPN number = byte offset)
 
@@ -147,7 +173,7 @@ Upgrade path:
 ## Stages
 
 1. ✓ Skeleton: engine, mixer, reverb, editor, panel; measured in the simulator.
-2. CPU pass (ISR, output path, sub) and the new band-limited wavetable oscillator plus the table generator.
+2. ✓ CPU pass (ISR, output path, sub, shaper table, naive low notes) and the band-limited wavetable oscillator plus the table generator; browser emulator page.
 3. Voice polish: snappier envelopes (higher control rate), smoothing for the digital VCA steps, µ-law reverb, 2 KB reverb.
 4. UI: patch storage and browser, names, soft-takeover, `!` indicator, MIDI CC map.
 5. Patch bank of aggressive basses plus wavetable leads and textures, voiced in the emulator and then finished on hardware.

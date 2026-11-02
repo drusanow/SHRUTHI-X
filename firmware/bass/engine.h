@@ -8,7 +8,8 @@
 
 namespace bass {
 
-static const uint8_t kNumShapes = 22;
+static const uint8_t kFirstWavetableShape = 13;
+static const uint8_t kNumShapes = kFirstWavetableShape + 6;
 
 class Engine {
  public:

@@ -2597,7 +2597,11 @@ const prog_uint8_t* const waveform_table[] = {
   wav_res_ssm2164_linearization,
   wav_res_division_table,
   wav_res_blep_table,
+#ifdef BASS_BUILD
+  wav_res_sine,  // the bass firmware has its own wavetables; drop the 14 kB
+#else
   wav_res_waves,
+#endif
   wav_res_wavetables,
   wav_res_version,
 };

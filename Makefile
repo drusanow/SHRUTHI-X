@@ -5,7 +5,7 @@ MAKEFW  := $(MAKE) -C $(FW) -f shruthi/makefile AVRLIB_TOOLS_PATH=
 BASEDEF := -DDISABLE_DEFAULT_UART_RX_ISR -fno-toplevel-reorder
 NAME    := shruthi1_YAM0.05_braids1
 
-.PHONY: all fw fast syx web sim bench check clean size bass bass-prof
+.PHONY: all fw fast syx web sim bench check clean size bass bass-prof web-bass
 
 all: syx
 
@@ -39,6 +39,11 @@ bass:
 # CPU table for the bass firmware (worst block incl. ISR; budget 20480).
 bass-prof: bass sim
 	cd sim && for s in scenarios/bass/t_*.txt; do printf "%-28s " $$s; bash prof.sh ../dist/shruthi1_bass.elf $$s 1.5 2>&1 | head -1 | grep -o "pb_max=[0-9]* budget=[0-9]* glitches=[0-9]*"; done
+
+# Browser emulator page for the bass firmware.
+web-bass: bass
+	cp dist/shruthi1_bass.hex web/fw_bass.hex
+	cd web && python3 assemble_bass.py
 
 sim:
 	$(MAKE) -C sim

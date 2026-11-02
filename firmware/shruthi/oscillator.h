@@ -199,9 +199,11 @@ class Oscillator {
         shape;
     RenderFn fn;
     ResourcesManager::Load(fn_table_, index, &fn);
+#ifndef BASS_BUILD
     if (shape_ == WAVEFORM_WAVEQUENCE) {
       fn = &Oscillator::RenderWavequence;
     }
+#endif
     (this->*fn)(buffer);
 
   }

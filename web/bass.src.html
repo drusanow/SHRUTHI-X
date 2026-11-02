@@ -1,0 +1,547 @@
+<title>Shruthi BASS</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=VT323&display=swap">
+<style>
+/* Layout: the synth's front panel on the left (it is the app), patches and a page map on the right; one column on phones.
+   Same visual family as the Shruthi fast-PWM bench: dark anodised panel, green LCD, condensed panel lettering. */
+:root {
+  --bg: #e7ecee;
+  --surface: #f6f8f9;
+  --fg: #142026;
+  --muted: #55646b;
+  --line: #c4cfd4;
+  --accent: #b4521a;          /* Polivoks orange: the bass build's accent */
+  --accent-ink: #fff7f1;
+  --warn: #b3261e;
+  --panel: #14181b;
+  --panel-2: #1d2327;
+  --panel-ink: #d7e0e4;
+  --panel-dim: #7f8d94;
+  --lcd-bg: #9fbf3b;
+  --lcd-ink: #1e2a0c;
+  --lcd-ghost: rgba(30, 42, 12, 0.08);
+  --led-off: #3a1c1c;
+  --led-on: #ff4a3d;
+  --key-on: #f08a3c;
+  --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-lcd: "VT323", "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1315; --surface: #151c1f; --fg: #e3eaed; --muted: #94a3aa; --line: #2a353a;
+    --accent: #f08a3c; --accent-ink: #1b0f06; --warn: #ff8a80;
+    --panel: #0a0d0f; --panel-2: #161c20; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1315; --surface: #151c1f; --fg: #e3eaed; --muted: #94a3aa; --line: #2a353a;
+  --accent: #f08a3c; --accent-ink: #1b0f06; --warn: #ff8a80;
+  --panel: #0a0d0f; --panel-2: #161c20; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+.page { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px; display: grid; gap: 22px; }
+header.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(32px, 4.6vw, 48px); line-height: 1; margin: 0; letter-spacing: 0.02em; text-wrap: balance; }
+h1 em { font-style: normal; color: var(--accent); }
+.lede { margin: 6px 0 0; color: var(--muted); max-width: 66ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { font-family: var(--font-data); font-size: 12px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--surface); font-variant-numeric: tabular-nums; }
+.chip.ok { color: var(--accent); border-color: var(--accent); }
+.chip.bad { color: var(--warn); border-color: var(--warn); }
+button { font: inherit; cursor: pointer; }
+.btn { font-family: var(--font-display); font-weight: 600; font-size: 16px; letter-spacing: 0.05em; text-transform: uppercase; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); }
+.btn:focus-visible, .sw:focus-visible, .key:focus-visible, .enc button:focus-visible, input:focus-visible, .presets button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.grid { display: grid; grid-template-columns: minmax(0, 580px) minmax(0, 1fr); gap: 22px; align-items: start; }
+@media (max-width: 980px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Front panel */
+.panel { background: var(--panel); color: var(--panel-ink); border-radius: 10px; padding: 20px; display: grid; gap: 18px; box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 30px rgba(0,0,0,0.18); }
+.panel .brand { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-family: var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; }
+.panel .brand b { font-size: 22px; font-weight: 700; color: #fff; }
+.panel .brand b i { font-style: normal; color: var(--key-on); }
+.panel .brand span { font-size: 13px; color: var(--panel-dim); text-align: right; }
+.lcd-wrap { background: #0b0e10; border-radius: 6px; padding: 10px; }
+#lcd { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 3.1; image-rendering: pixelated; border-radius: 3px; background: var(--lcd-bg); }
+.switches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.swcol { display: grid; justify-items: center; gap: 6px; }
+.led { width: 10px; height: 10px; border-radius: 50%; background: var(--led-off); transition: background 60ms linear, box-shadow 60ms linear; }
+.led.on { background: var(--led-on); box-shadow: 0 0 8px var(--led-on); }
+.sw { width: 100%; max-width: 64px; aspect-ratio: 1.6; border-radius: 6px; border: 1px solid #000; background: linear-gradient(#2c3439, #1b2125); color: var(--panel-ink); box-shadow: 0 2px 0 #000; touch-action: none; }
+.sw:active, .sw.down { transform: translateY(1px); box-shadow: 0 1px 0 #000; background: #12171a; }
+.swlabel { font-family: var(--font-display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); text-align: center; line-height: 1.1; min-height: 2.3em; }
+.controls-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
+@media (max-width: 520px) { .controls-row { grid-template-columns: minmax(0, 1fr); justify-items: stretch; } .enc { justify-self: center; } }
+.enc { display: grid; justify-items: center; gap: 6px; }
+.enc .knob { width: 78px; height: 78px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #4a565c, #1a2024 70%); border: 2px solid #000; position: relative; touch-action: none; cursor: grab; }
+.enc .knob::after { content: ""; position: absolute; left: 50%; top: 8px; width: 3px; height: 16px; margin-left: -1.5px; background: #dfe7ea; border-radius: 2px; transform-origin: 1.5px 31px; transform: rotate(var(--rot, 0deg)); }
+.enc .btns { display: flex; gap: 6px; }
+.enc button { font-family: var(--font-data); font-size: 13px; padding: 4px 9px; border-radius: 5px; border: 1px solid #000; background: var(--panel-2); color: var(--panel-ink); }
+.pots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.pot { display: grid; gap: 2px; }
+.pot label { font-family: var(--font-display); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); display: flex; justify-content: space-between; gap: 8px; }
+.pot label b { color: var(--panel-ink); font-weight: 600; }
+.pot label output { font-family: var(--font-data); color: var(--panel-ink); letter-spacing: 0; text-transform: none; }
+.pot input { width: 100%; accent-color: var(--key-on); }
+.flt { display: flex; gap: 8px; align-items: center; font-family: var(--font-data); font-size: 12px; color: var(--panel-dim); }
+.flt b { color: var(--panel-ink); font-weight: 500; }
+
+.kbd { display: grid; gap: 8px; }
+.kbdhead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; font-family: var(--font-display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); }
+.kbdhead button { font-family: var(--font-data); font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #000; background: var(--panel-2); color: var(--panel-ink); }
+.kbdhead kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid #3a4448; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--panel-ink); background: var(--panel-2); }
+.keys { position: relative; height: 96px; display: flex; touch-action: none; user-select: none; }
+.key { flex: 1 1 0; min-width: 0; border: 1px solid #000; border-radius: 0 0 5px 5px; background: #e9ecec; display: flex; align-items: end; justify-content: center; padding-bottom: 4px; font-family: var(--font-data); font-size: 10px; color: #6c767a; }
+.key.black { position: absolute; height: 58%; z-index: 2; background: #101315; color: #8a9499; border-radius: 0 0 4px 4px; }
+.key.down { background: var(--key-on); color: #2a1406; }
+.key.black.down { background: #b8601f; }
+
+/* Side column */
+.side { display: grid; gap: 18px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+.card h2 { font-family: var(--font-display); font-weight: 700; font-size: 24px; margin: 0; letter-spacing: 0.01em; }
+.card p { margin: 0; max-width: 66ch; }
+.muted { color: var(--muted); }
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.presets button { text-align: left; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); display: grid; gap: 1px; }
+.presets button b { font-family: var(--font-display); font-weight: 600; font-size: 17px; letter-spacing: 0.02em; }
+.presets button span { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.presets button:hover, .presets button.on { border-color: var(--accent); }
+.presets button.on b { color: var(--accent); }
+.tbl { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); font-size: 12px; }
+td.btnname { font-family: var(--font-display); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+td code, .mono { font-family: var(--font-data); font-size: 13px; }
+td code { white-space: nowrap; }
+.meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 520px) { .meters { grid-template-columns: minmax(0, 1fr); } }
+.meter { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; }
+.meter .k { font-size: 12px; color: var(--muted); }
+.meter .v { font-family: var(--font-data); font-size: 20px; font-variant-numeric: tabular-nums; }
+.note { font-size: 13px; color: var(--muted); }
+.err { color: var(--warn); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Shruthi <em>BASS</em></h1>
+      <p class="lede">The new bass firmware for your Shruthi-1 with the Polivoks board, running on an emulated ATmega644p at 20&nbsp;MHz: three oscillators, band-limited wavetables, fold and drive, and the 8-bit reverb.</p>
+    </div>
+    <div class="chips">
+      <span class="chip" id="chip-fw">Loading firmware…</span>
+      <span class="chip" id="chip-speed">Emulator —</span>
+      <span class="chip" id="chip-audio">Audio off</span>
+      <button class="btn" id="btn-sound" type="button">Sound on</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-label="Shruthi front panel">
+      <div class="brand"><b>Shruthi-1 <i>bass</i></b><span>stage 2 build · Polivoks</span></div>
+      <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
+
+      <div class="switches" id="switches"></div>
+
+      <div class="controls-row">
+        <div class="enc">
+          <div class="knob" id="knob" title="Drag or scroll to nudge the focused value; click to move the focus" role="slider" aria-label="Encoder" tabindex="0" aria-valuetext="encoder"></div>
+          <div class="btns">
+            <button type="button" id="enc-l" aria-label="Turn encoder left">◀</button>
+            <button type="button" id="enc-c" aria-label="Press encoder">push</button>
+            <button type="button" id="enc-r" aria-label="Turn encoder right">▶</button>
+          </div>
+        </div>
+        <div class="pots" id="pots"></div>
+      </div>
+      <div class="flt">Polivoks mode <b id="flt-mode">LP</b></div>
+
+      <div class="kbd">
+        <div class="kbdhead">
+          <span>Keys <kbd>A</kbd>–<kbd>K</kbd>, sharps <kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd>, octave <kbd>Z</kbd> <kbd>X</kbd></span>
+          <span><button type="button" id="oct-dn">oct −</button> <output id="oct">C1</output> <button type="button" id="oct-up">oct +</button></span>
+        </div>
+        <div class="keys" id="keys"></div>
+      </div>
+    </section>
+
+    <div class="side">
+      <section class="card">
+        <h2>Patches</h2>
+        <p class="muted">Each one is sent to the firmware over MIDI (NRPN), as an editor would. Press Sound on, pick a patch, then play. Everything after that is the real firmware: change it from the panel.</p>
+        <div class="presets" id="presets"></div>
+        <p class="err" id="err" hidden></p>
+      </section>
+
+      <section class="card">
+        <h2>Panel map</h2>
+        <p class="muted">A button opens its page; pressing it again steps to the next page in that group. The four knobs edit what the top LCD line names. The encoder nudges the marked value; push moves the marker; hold push to reload the init patch.</p>
+        <div class="tbl">
+          <table>
+            <thead><tr><th>Button</th><th>Pages</th><th>Knobs</th></tr></thead>
+            <tbody>
+              <tr><td class="btnname">osc</td><td>osc 1 · osc 2 · osc 3</td><td><code>shp prm rng det</code></td></tr>
+              <tr><td class="btnname">mix</td><td>mix · dirt</td><td><code>os1 os2 os3 sub</code> · <code>noi drv fld sbw</code></td></tr>
+              <tr><td class="btnname">filter</td><td>filter · filt 2</td><td><code>cut res env trk</code> · <code>mod vcf lfo vca</code></td></tr>
+              <tr><td class="btnname">env</td><td>amp env · flt env · pitch</td><td><code>atk dec sus rel</code> · <code>pen pdc gld lgt</code></td></tr>
+              <tr><td class="btnname">lfo</td><td>lfo · veloc</td><td><code>rat shp pit prm</code> · <code>vcf vdr vca lcf</code></td></tr>
+              <tr><td class="btnname">fx</td><td>reverb · dirt 2 · patch</td><td><code>mix dcy dmp drv</code> · …</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">Shapes on <code>shp</code>: saw, sqr, tri, csaw, mrph, ssaw, ssqr (sync), sfld, 3saw, fm, czrs, vosm, then six wavetables: <code>wanl</code> analog, <code>whrm</code> harmonic, <code>wvoc</code> vocal, <code>wmtl</code> metal, <code>wfld</code> fold, <code>wdig</code> digital. On a wavetable, <code>prm</code> scans its 16 frames.</p>
+      </section>
+
+      <section class="card">
+        <h2>CPU budget</h2>
+        <p class="muted">Worst 40-sample block in the simulator, out of 20,480 cycles available. Measured on the exact firmware running here.</p>
+        <div class="meters">
+          <div class="meter"><span class="k">3 saws + sub</span><span class="v">11.4k</span></div>
+          <div class="meter"><span class="k">3 wavetables + sub + fx + reverb</span><span class="v">18.3k</span></div>
+          <div class="meter"><span class="k">sync + 2 saws + reverb, C6</span><span class="v">20.3k</span></div>
+        </div>
+        <p class="note">The browser stands in for the analog side: a 2-pole low-pass or band-pass for the Polivoks and a VCA, driven by the firmware's own cutoff, resonance and VCA voltages. On hardware the filter will sound rougher and louder. If the emulator chip reads under 100%, your browser can't keep up and the sound will stutter.</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script id="engine">
+/*ENGINE*/
+</script>
+<script type="text/plain" id="fw">/*FWBASS*/</script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const errBox = $('err');
+const showError = (msg) => { errBox.textContent = msg; errBox.hidden = false; };
+
+const hex = document.getElementById('fw').textContent;
+$('chip-fw').textContent = 'BASS stage 2 loaded';
+$('chip-fw').classList.add('ok');
+
+// Start the emulator in a Web Worker built from the inline engine script; if
+// workers are refused, run the same engine on the page thread.
+const ENGINE_SRC = document.getElementById('engine').textContent;
+function startEngine(onMessage) {
+  return new Promise((resolve) => {
+    const fallback = () => {
+      const handle = createLiveEngine((m) => setTimeout(() => onMessage(m), 0));
+      resolve({ postMessage: (m) => handle(m), mainThread: true });
+    };
+    let w;
+    try {
+      const url = URL.createObjectURL(new Blob([ENGINE_SRC], { type: 'text/javascript' }));
+      w = new Worker(url, { name: 'live' });
+    } catch (e) { return fallback(); }
+    const timer = setTimeout(() => { w.terminate(); fallback(); }, 4000);
+    w.onerror = (e) => { e.preventDefault?.(); clearTimeout(timer); w.terminate(); fallback(); };
+    w.onmessage = (e) => {
+      if (e.data.type !== 'ready') return;
+      clearTimeout(timer);
+      w.onerror = (ev) => showError('Emulator error: ' + (ev.message || 'worker error'));
+      w.onmessage = (ev) => onMessage(ev.data);
+      resolve(w);
+    };
+  });
+}
+
+/* ---------- LCD ---------- */
+const lcd = $('lcd'), lg = lcd.getContext('2d');
+let lcdState = { ddram: new Uint8Array(128).fill(32), cgram: new Uint8Array(64) };
+const CELL_W = 38, CELL_H = 58, PAD_X = 16, PAD_Y = 8;
+function drawLcd() {
+  const st = getComputedStyle(document.documentElement);
+  const bg = st.getPropertyValue('--lcd-bg').trim(), ink = st.getPropertyValue('--lcd-ink').trim(), ghost = st.getPropertyValue('--lcd-ghost').trim();
+  lg.fillStyle = bg; lg.fillRect(0, 0, lcd.width, lcd.height);
+  for (let row = 0; row < 2; row++) for (let col = 0; col < 16; col++) {
+    const code = lcdState.ddram[row * 64 + col];
+    const x = PAD_X + col * CELL_W, y = PAD_Y + row * CELL_H;
+    lg.fillStyle = ghost; lg.fillRect(x, y, CELL_W - 6, CELL_H - 8);
+    if (code < 8) {
+      const px = (CELL_W - 6) / 5, py = (CELL_H - 8) / 8;
+      lg.fillStyle = ink;
+      for (let r = 0; r < 8; r++) { const bits = lcdState.cgram[code * 8 + r]; for (let c = 0; c < 5; c++) if (bits & (0x10 >> c)) lg.fillRect(x + c * px + 0.5, y + r * py + 0.5, px - 1, py - 1); }
+    } else if (code !== 32) {
+      lg.fillStyle = ink; lg.font = `${CELL_H - 6}px VT323, monospace`; lg.textBaseline = 'top'; lg.textAlign = 'center';
+      let ch = String.fromCharCode(code);
+      if (code === 0x7e) ch = '→'; else if (code === 0x7f) ch = '←'; else if (code > 0x7f) ch = '▪';
+      lg.fillText(ch, x + (CELL_W - 6) / 2, y - 2);
+    }
+  }
+  updatePotLabels();
+}
+
+/* ---------- Switches & LEDs ---------- */
+// Bass firmware: switch i (mask 0x20 >> i) opens page group i and lights LED i.
+const GROUPS = ['osc', 'mix', 'filter', 'env', 'lfo', 'fx'];
+let swByte = 0xff;
+const ledEls = [];
+GROUPS.forEach((label, i) => {
+  const mask = 0x20 >> i;
+  const col = document.createElement('div'); col.className = 'swcol';
+  const led = document.createElement('div'); led.className = 'led'; ledEls[i] = led;
+  const b = document.createElement('button'); b.className = 'sw'; b.type = 'button'; b.id = 'sw-' + label; b.setAttribute('aria-label', label + ' button');
+  const lab = document.createElement('div'); lab.className = 'swlabel'; lab.textContent = label;
+  // The firmware debounces over ~30 ms, so hold every press for at least 90 ms.
+  let downAt = 0, upTimer = 0;
+  const send = (down) => { swByte = down ? (swByte & ~mask) : (swByte | mask); b.classList.toggle('down', down); live?.postMessage({ type: 'switches', byte: swByte }); };
+  const press = (down) => {
+    clearTimeout(upTimer);
+    if (down) { downAt = performance.now(); send(true); return; }
+    const wait = 90 - (performance.now() - downAt);
+    if (wait > 0) upTimer = setTimeout(() => send(false), wait); else send(false);
+  };
+  b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); press(true); });
+  b.addEventListener('pointerup', () => press(false));
+  b.addEventListener('pointercancel', () => press(false));
+  b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(true); } });
+  b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') press(false); });
+  col.append(led, b, lab); $('switches').append(col);
+});
+function setLeds(v) { for (let i = 0; i < 6; i++) ledEls[i]?.classList.toggle('on', !!(v & (1 << i))); }
+
+/* ---------- Encoder ---------- */
+let rot = 0;
+const knob = $('knob');
+function turn(dir) { rot += dir * 18; knob.style.setProperty('--rot', rot + 'deg'); live?.postMessage({ type: 'encoder', dir }); }
+$('enc-l').onclick = () => turn(-1);
+$('enc-r').onclick = () => turn(1);
+const encPress = (down) => live?.postMessage({ type: 'click', down });
+$('enc-c').addEventListener('pointerdown', () => encPress(true));
+$('enc-c').addEventListener('pointerup', () => encPress(false));
+$('enc-c').addEventListener('pointercancel', () => encPress(false));
+$('enc-c').addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); encPress(true); } });
+$('enc-c').addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') encPress(false); });
+knob.addEventListener('wheel', (e) => { e.preventDefault(); turn(e.deltaY > 0 ? -1 : 1); }, { passive: false });
+knob.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); turn(1); } if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); turn(-1); } if (e.key === 'Enter' && !e.repeat) encPress(true); });
+knob.addEventListener('keyup', (e) => { if (e.key === 'Enter') encPress(false); });
+let dragY = null, dragAcc = 0, dragMoved = false;
+knob.addEventListener('pointerdown', (e) => { knob.setPointerCapture(e.pointerId); dragY = e.clientY; dragAcc = 0; dragMoved = false; });
+knob.addEventListener('pointermove', (e) => { if (dragY === null) return; dragAcc += dragY - e.clientY; dragY = e.clientY; while (Math.abs(dragAcc) >= 14) { turn(dragAcc > 0 ? 1 : -1); dragAcc -= Math.sign(dragAcc) * 14; dragMoved = true; } });
+knob.addEventListener('pointerup', () => { if (dragY !== null && !dragMoved) { encPress(true); setTimeout(() => encPress(false), 80); } dragY = null; });
+
+/* ---------- Pots: labelled from the LCD ---------- */
+const potLabels = [], potValues = [];
+for (let i = 0; i < 4; i++) {
+  const w = document.createElement('div'); w.className = 'pot';
+  w.innerHTML = `<label for="pot${i}"><b id="pot${i}-name">knob ${i + 1}</b><output id="pot${i}-out">—</output></label><input type="range" id="pot${i}" min="0" max="127" value="64">`;
+  $('pots').append(w);
+  potLabels[i] = w.querySelector('b'); potValues[i] = w.querySelector('output');
+  const inp = w.querySelector('input');
+  inp.addEventListener('input', () => live?.postMessage({ type: 'pot', index: i, volts: inp.value / 127 * 5 }));
+}
+// Line 1 shows ">lab lab lab lab" (4 x 4 characters) except while a page
+// name flashes; line 2 shows the four values in the same columns.
+function updatePotLabels() {
+  const d = lcdState.ddram, row0 = String.fromCharCode(...d.slice(0, 16)), row1 = String.fromCharCode(...d.slice(64, 80));
+  const isLabels = [0, 4, 8, 12].every((c) => row0[c] === ' ' || row0[c] === '>');
+  for (let i = 0; i < 4; i++) {
+    if (isLabels) potLabels[i].textContent = row0.slice(i * 4 + 1, i * 4 + 4).trim() || '—';
+    potValues[i].textContent = row1.slice(i * 4, i * 4 + 4).trim() || '—';
+  }
+}
+
+/* ---------- Keyboard ---------- */
+let octave = 2;
+const held = new Set();
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15 };
+function noteOn(n) { if (held.has(n)) return; held.add(n); live?.postMessage({ type: 'midi', bytes: [0x90, n, 100] }); keyEls.get(n)?.classList.add('down'); }
+function noteOff(n) { if (!held.has(n)) return; held.delete(n); live?.postMessage({ type: 'midi', bytes: [0x80, n, 0] }); keyEls.get(n)?.classList.remove('down'); }
+const keyEls = new Map();
+function buildKeys() {
+  const wrap = $('keys'); wrap.innerHTML = ''; keyEls.clear();
+  const base = 12 * octave, whites = [];
+  for (let n = base; n < base + 25; n++) if (![1, 3, 6, 8, 10].includes(n % 12)) whites.push(n);
+  const ww = 100 / whites.length;
+  whites.forEach((n) => { const k = document.createElement('button'); k.type = 'button'; k.className = 'key'; k.textContent = n % 12 === 0 ? 'C' + (Math.floor(n / 12) - 1) : ''; k.setAttribute('aria-label', NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1)); keyEls.set(n, k); wrap.append(k); attachKey(k, n); });
+  for (let n = base; n < base + 25; n++) {
+    if (![1, 3, 6, 8, 10].includes(n % 12)) continue;
+    const left = whites.indexOf(n - 1);
+    const k = document.createElement('button'); k.type = 'button'; k.className = 'key black';
+    k.style.left = `calc(${(left + 1) * ww}% - ${ww * 0.32}%)`; k.style.width = ww * 0.64 + '%';
+    k.setAttribute('aria-label', NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1)); keyEls.set(n, k); wrap.append(k); attachKey(k, n);
+  }
+  $('oct').textContent = 'C' + (octave - 1);
+}
+function attachKey(k, n) {
+  k.addEventListener('pointerdown', (e) => { k.setPointerCapture(e.pointerId); noteOn(n); });
+  k.addEventListener('pointerup', () => noteOff(n));
+  k.addEventListener('pointercancel', () => noteOff(n));
+}
+buildKeys();
+$('oct-dn').onclick = () => { if (octave > 1) { held.forEach(noteOff); octave--; buildKeys(); } };
+$('oct-up').onclick = () => { if (octave < 7) { held.forEach(noteOff); octave++; buildKeys(); } };
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  // Knob sliders keep focus after a move; letters still play notes there.
+  const ae = document.activeElement;
+  if (ae?.tagName === 'TEXTAREA' || (ae?.tagName === 'INPUT' && ae.type !== 'range')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z') { $('oct-dn').click(); return; }
+  if (k === 'x') { $('oct-up').click(); return; }
+  if (k in KEYMAP) noteOn(12 * octave + KEYMAP[k]);
+});
+window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (k in KEYMAP) noteOff(12 * octave + KEYMAP[k]); });
+
+/* ---------- Patches over NRPN (byte offset = NRPN number) ---------- */
+function nrpn(offset, value) {
+  const v = value & 0xff, msg = [0xb0, 99, 0, 0xb0, 98, offset];
+  if (v > 127) msg.push(0xb0, 6, 1);
+  msg.push(0xb0, 38, v & 0x7f);
+  return msg;
+}
+// Patch layout (firmware/bass/patch.h). Shapes: 1 saw, 2 sqr, 3 tri, 4 csaw,
+// 5 mrph, 6 ssaw, 7 ssqr, 8 sfld, 9 3saw, 10 fm, 11 czrs, 12 vosm,
+// 13 wanl, 14 whrm, 15 wvoc, 16 wmtl, 17 wfld, 18 wdig.
+const INIT = {
+  osc: [[1, 0, 0, 0, 100], [2, 64, -12, 3, 70], [0, 0, 0, 0, 0]],
+  sub: 60, subShape: 0, noise: 0, drive: 0, fold: 0,
+  cutoff: 40, res: 20, fenv: 30, track: 64, mode: 0,
+  amp: [0, 50, 100, 20], flt: [0, 45, 20, 30], pitchEnv: 0, pitchDecay: 60, glide: 0, legato: 1,
+  lfoRate: 60, lfoShape: 0, lfoPitch: 0, lfoParam: 0, lfoCut: 0,
+  velCut: 20, velDrive: 0, velAmp: 40, rvb: 0, rvbDecay: 80, rvbDamp: 90, name: 'init',
+};
+function patchBytes(o) {
+  const p = { ...INIT, ...o };
+  const b = [];
+  for (const [shape, param, range, det, level] of p.osc) b.push(shape, param, range, det, level);
+  b.push(p.sub, p.subShape, p.noise, p.drive, p.fold, p.cutoff, p.res, p.fenv, p.track, p.mode,
+    ...p.amp, ...p.flt, p.pitchEnv, p.pitchDecay, p.glide, p.legato,
+    p.lfoRate, p.lfoShape, p.lfoPitch, p.lfoParam, p.lfoCut, p.velCut, p.velDrive, p.velAmp,
+    p.rvb, p.rvbDecay, p.rvbDamp);
+  const name = (p.name + '        ').slice(0, 8);
+  for (const ch of name) b.push(ch.charCodeAt(0));
+  return b;
+}
+const PRESETS = [
+  { name: 'Sub weight', d: 'saw + square sub, round', p: { osc: [[1, 0, 0, 0, 80], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], sub: 110, cutoff: 30, res: 8, fenv: 20, amp: [0, 40, 110, 12], flt: [0, 40, 30, 20], name: 'subweigh' } },
+  { name: 'Reese', d: '3 detuned saws, slow filter', p: { osc: [[1, 0, 0, -9, 90], [1, 0, 0, 10, 90], [1, 0, -12, 3, 70]], sub: 0, cutoff: 48, res: 22, fenv: 10, drive: 18, lfoRate: 18, lfoCut: 12, amp: [2, 60, 115, 20], name: 'reese' } },
+  { name: 'Acid', d: 'pulse into resonant Polivoks, glide', p: { osc: [[2, 20, 0, 0, 120], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], sub: 0, cutoff: 22, res: 108, fenv: 58, track: 40, flt: [0, 36, 0, 25], amp: [0, 60, 90, 12], glide: 70, legato: 1, drive: 40, velCut: 45, name: 'acid' } },
+  { name: 'Punch', d: 'pitch-envelope kick bass', p: { osc: [[1, 0, 0, 0, 100], [3, 0, 0, 0, 60], [0, 0, 0, 0, 0]], sub: 90, pitchEnv: 30, pitchDecay: 30, cutoff: 50, res: 10, fenv: 35, flt: [0, 30, 10, 20], amp: [0, 35, 70, 15], drive: 55, fold: 12, name: 'punch' } },
+  { name: 'Fold growl', d: 'LFO scans the fold table', p: { osc: [[17, 40, 0, 0, 110], [1, 0, -12, 4, 60], [0, 0, 0, 0, 0]], sub: 50, cutoff: 70, res: 30, fenv: 15, lfoRate: 50, lfoParam: 45, drive: 35, amp: [0, 60, 110, 20], name: 'growl' } },
+  { name: 'Vocal pad', d: 'formant scan, wide reverb', p: { osc: [[15, 10, 12, -4, 90], [15, 30, 12, 5, 80], [14, 60, 0, 0, 50]], sub: 0, cutoff: 85, res: 15, fenv: 0, lfoRate: 22, lfoParam: 50, amp: [55, 60, 120, 75], rvb: 75, rvbDecay: 112, rvbDamp: 55, velAmp: 10, name: 'vox pad' } },
+  { name: 'Metal pluck', d: 'FM metal table + reverb', p: { osc: [[16, 70, 12, 0, 110], [16, 20, 0, 6, 60], [0, 0, 0, 0, 0]], sub: 30, cutoff: 75, res: 25, fenv: 30, flt: [0, 40, 0, 40], amp: [0, 45, 0, 50], rvb: 60, rvbDecay: 100, rvbDamp: 70, velCut: 40, name: 'metal' } },
+  { name: 'PPG keys', d: 'digital + analog tables', p: { osc: [[18, 44, 12, 0, 100], [13, 70, 0, 5, 70], [0, 0, 0, 0, 0]], sub: 0, cutoff: 90, res: 18, fenv: 20, flt: [0, 50, 40, 40], amp: [0, 70, 60, 55], lfoRate: 70, lfoParam: 12, rvb: 45, rvbDecay: 90, rvbDamp: 80, name: 'ppg keys' } },
+  { name: 'Init', d: 'saw + square + sub', p: {} },
+];
+for (const pr of PRESETS) {
+  const b = document.createElement('button'); b.type = 'button';
+  b.innerHTML = `<b>${pr.name}</b><span>${pr.d}</span>`;
+  b.onclick = () => {
+    document.querySelectorAll('.presets button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    const bytes = patchBytes(pr.p).flatMap((v, i) => nrpn(i, v));
+    live?.postMessage({ type: 'midi', bytes });
+  };
+  $('presets').append(b);
+}
+
+/* ---------- Live audio: oscillator signal -> Polivoks stand-in -> VCA ---------- */
+const LIVE_RATE = 39216;   // integer rate: some browsers refuse fractional ones
+let audio = null, filterLp = true;
+function setAudioStatus(text, cls) { const c = $('chip-audio'); c.textContent = text; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
+class LiveAudio {
+  constructor() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = this.ctx = new AC();
+    this.dc = ctx.createBiquadFilter(); this.dc.type = 'highpass'; this.dc.frequency.value = 12;
+    this.lp = ctx.createBiquadFilter(); this.lp.type = filterLp ? 'lowpass' : 'bandpass'; this.lp.frequency.value = 2000; this.lp.Q.value = 0.7;
+    this.vca = ctx.createGain(); this.vca.gain.value = 0;
+    this.master = ctx.createGain(); this.master.gain.value = 0.4;
+    this.meter = ctx.createAnalyser(); this.meter.fftSize = 1024;
+    this.dc.connect(this.lp).connect(this.vca).connect(this.master).connect(ctx.destination);
+    this.master.connect(this.meter);
+    this.next = 0; this.on = true; this.chunks = 0; this.failed = false;
+    const buf = new Float32Array(1024);
+    this.meterTimer = setInterval(() => {
+      if (!this.on || this.failed) return;
+      this.meter.getFloatTimeDomainData(buf);
+      let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v));
+      if (ctx.state !== 'running') setAudioStatus('Audio blocked: click Sound on again', 'bad');
+      else if (!this.chunks) setAudioStatus('Audio on: waiting for the emulator', '');
+      else if (p < 0.003) setAudioStatus('Audio on: play a key', '');
+      else setAudioStatus('Audio ' + (20 * Math.log10(p)).toFixed(0) + ' dB', 'ok');
+    }, 250);
+  }
+  setMode(lp) { this.lp.type = lp ? 'lowpass' : 'bandpass'; }
+  beep() {
+    const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 660; g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.2);
+  }
+  push(samples, controls) {
+    if (!this.on || this.failed) return;
+    try {
+      const ctx = this.ctx, n = samples.length; if (!n) return;
+      const buf = ctx.createBuffer(1, n, LIVE_RATE), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (samples[i] - 128) / 128;
+      let t = this.next;
+      if (t < ctx.currentTime + 0.03) t = ctx.currentTime + 0.15;
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(this.dc); src.start(t);
+      const dur = n / LIVE_RATE, nc = controls.length / 3;
+      for (let j = 0; j < nc; j++) {
+        const at = t + (j / nc) * dur;
+        const cutHz = Math.min(19000, 16 * Math.pow(2, controls[3 * j] / 24.5));
+        this.lp.frequency.setTargetAtTime(cutHz, at, 0.0015);
+        this.lp.Q.setTargetAtTime(0.7 + controls[3 * j + 1] / 255 * 14, at, 0.002);
+        this.vca.gain.setTargetAtTime(controls[3 * j + 2] / 255, at, 0.0012);
+      }
+      this.next = t + dur;
+      this.chunks++;
+    } catch (err) {
+      this.failed = true;
+      setAudioStatus('Audio error', 'bad');
+      showError('Live audio failed: ' + (err && err.message || err));
+    }
+  }
+}
+$('btn-sound').onclick = async () => {
+  try {
+    if (!audio) { audio = new LiveAudio(); await audio.ctx.resume(); audio.beep(); $('btn-sound').textContent = 'Sound off'; return; }
+    audio.on = !audio.on;
+    if (audio.on) { audio.next = 0; await audio.ctx.resume(); audio.beep(); } else { await audio.ctx.suspend(); setAudioStatus('Audio off', ''); }
+    $('btn-sound').textContent = audio.on ? 'Sound off' : 'Sound on';
+  } catch (err) { showError('Could not start audio: ' + (err && err.message || err)); }
+};
+const wake = () => { if (audio?.on && audio.ctx.state !== 'running') audio.ctx.resume(); };
+window.addEventListener('pointerdown', wake);
+window.addEventListener('keydown', wake);
+
+/* ---------- Live emulator ---------- */
+function onLive(m) {
+  if (m.type === 'ready') return;
+  if (m.type === 'lcd') { lcdState = m; drawLcd(); }
+  else if (m.type === 'leds') setLeds(m.value);
+  else if (m.type === 'filter') { filterLp = !!(m.value & 4); $('flt-mode').textContent = filterLp ? 'LP' : 'BP'; audio?.setMode(filterLp); }
+  else if (m.type === 'speed') {
+    const c = $('chip-speed'), pct = Math.round(m.ratio * 100);
+    c.textContent = 'Emulator ' + pct + '%' + (live?.mainThread ? ' (page thread)' : '');
+    c.classList.toggle('ok', pct >= 100); c.classList.toggle('bad', pct < 95);
+  }
+  else if (m.type === 'audio') {
+    audio?.push(m.samples, m.controls);
+    let lo = 255, hi = 0, vca = 0;
+    for (const v of m.samples) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    for (let j = 2; j < m.controls.length; j += 3) vca = Math.max(vca, m.controls[j]);
+    window.__bassStats = { chunks: (window.__bassStats?.chunks || 0) + 1, span: hi - lo, vca };
+  }
+  else if (m.type === 'error') showError('Emulator error: ' + m.message);
+}
+drawLcd();
+document.fonts?.ready.then(drawLcd);
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', drawLcd);
+new MutationObserver(drawLcd).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+const live = await startEngine(onLive);
+live.postMessage({ type: 'boot', hex });
+</script>

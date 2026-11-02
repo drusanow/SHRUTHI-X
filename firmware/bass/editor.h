@@ -46,6 +46,8 @@ class Editor {
   static bool Tick(uint16_t idle_ms);
   static void Refresh();
   static uint8_t leds();
+  // Values changed from outside the panel (MIDI): redraw at the next tick.
+  static void MarkDirty() { dirty_ = true; }
 
  private:
   static void LoadPage();
@@ -55,6 +57,7 @@ class Editor {
   static uint8_t page_;
   static uint8_t focus_;
   static uint8_t flash_;
+  static bool dirty_;
   static PageDef current_;
 };
 
