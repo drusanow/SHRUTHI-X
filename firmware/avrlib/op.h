@@ -21,7 +21,9 @@
 #ifndef AVRLIB_OP_H_
 #define AVRLIB_OP_H_
 
+#ifdef __AVR__
 #define USE_OPTIMIZED_OP
+#endif
 
 #include <avr/pgmspace.h>
 
@@ -532,8 +534,8 @@ static inline uint24_t U24Sub(uint24_t a, uint24_t b) {
   bv += b.fractional;
   
   uint32_t difference = av - bv;
-  result.integral = sum >> 8;
-  result.fractional = sum & 0xff;
+  result.integral = difference >> 8;
+  result.fractional = difference & 0xff;
   return result;
 }
 

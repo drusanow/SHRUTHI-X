@@ -482,6 +482,7 @@ static void RenderSub(uint8_t shape, uint8_t* out) {
   }
   uint8_t il = inc32, im = inc32 >> 8, ih = inc32 >> 16;
   uint8_t pl = sub_phase, pm = sub_phase >> 8, ph = sub_phase >> 16;
+#ifdef __AVR__
   uint8_t n = kAudioBlockSize;
   uint8_t v;
   if (shape == 1) {
@@ -517,6 +518,22 @@ static void RenderSub(uint8_t shape, uint8_t* out) {
       : [il] "r" (il), [im] "r" (im), [ih] "r" (ih), [th] "r" (threshold)
       : "memory");
   }
+#else
+  // Host twin of the asm above (bit-exact).
+  for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
+    uint32_t p = (static_cast<uint32_t>(ph) << 16) | (static_cast<uint32_t>(pm) << 8) | pl;
+    p = (p + ((static_cast<uint32_t>(ih) << 16) | (static_cast<uint32_t>(im) << 8) | il)) & 0xffffff;
+    pl = p; pm = p >> 8; ph = p >> 16;
+    uint8_t v;
+    if (shape == 1) {
+      v = ph << 1;
+      if (ph & 0x80) v = ~v;
+    } else {
+      v = ph < (shape == 0 ? 0x80 : 0x40) ? 0 : 255;
+    }
+    *out++ = v;
+  }
+#endif
   sub_phase = static_cast<uint32_t>(pl) | (static_cast<uint32_t>(pm) << 8) |
               (static_cast<uint32_t>(ph) << 16);
 }
@@ -599,12 +616,14 @@ static void ShaperReset(uint8_t fold) {
 // the final unsigned sample. Inactive sources have gain 0, so their buffer
 // content is irrelevant. ~50 cycles per sample (+8 with noise).
 static __attribute__((noinline)) void MixFour(
-    const uint8_t* a, const uint8_t* b, uint8_t* out, uint8_t page,
+    const uint8_t* a, const uint8_t* b, uint8_t* out, const uint8_t* table,
     uint8_t g0, uint8_t g1, uint8_t g2, uint8_t g3,
     uint8_t noise_gain, uint8_t* noise_state) {
+#ifdef __AVR__
   uint8_t n = kAudioBlockSize;
   uint8_t t, u, lo, hi;
   uint8_t nz = *noise_state;
+  uint8_t page = static_cast<uint8_t>(reinterpret_cast<uint16_t>(table) >> 8);
   asm volatile(
     "1:"                    "\n\t"
     "movw r30, %[a]"        "\n\t"
@@ -681,11 +700,28 @@ static __attribute__((noinline)) void MixFour(
       [ng] "a" (noise_gain), [page] "r" (page)
     : "r0", "r30", "r31", "memory"
   );
+#else
+  // Host twin of the asm above (bit-exact).
+  uint8_t nz = *noise_state;
+  for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
+    int16_t acc = static_cast<int16_t>(static_cast<int8_t>(a[i] ^ 0x80) * g0) >> 8;
+    acc += static_cast<int16_t>(static_cast<int8_t>(a[i + 40] ^ 0x80) * g1) >> 8;
+    acc += static_cast<int16_t>(static_cast<int8_t>(b[i] ^ 0x80) * g2) >> 8;
+    acc += static_cast<int16_t>(static_cast<int8_t>(b[i + 40] ^ 0x80) * g3) >> 8;
+    if (noise_gain) {
+      nz = static_cast<uint8_t>(nz * 73 + 1);
+      acc += static_cast<int16_t>(static_cast<int8_t>(nz) * noise_gain) >> 8;
+    }
+    int8_t x = acc > 127 ? 127 : (acc < -128 ? -128 : acc);
+    out[i] = table[static_cast<uint8_t>(x) ^ 0x80];
+  }
+#endif
   *noise_state = nz;
 }
 
 // a + b, saturated to s8, as an unsigned output sample.
 static inline __attribute__((always_inline)) uint8_t SatAddOut(int8_t a, int8_t b) {
+#ifdef __AVR__
   asm(
     "add %[a], %[b]"           "\n\t"
     "brvc 1f"                  "\n\t"
@@ -696,6 +732,11 @@ static inline __attribute__((always_inline)) uint8_t SatAddOut(int8_t a, int8_t 
     : [a] "+d" (a)
     : [b] "r" (b));
   return static_cast<uint8_t>(a);
+#else
+  int16_t v = a + b;
+  v = v > 127 ? 127 : (v < -128 ? -128 : v);
+  return static_cast<uint8_t>(v) ^ 0x80;
+#endif
 }
 
 static uint8_t noise_state = 1;
@@ -704,8 +745,15 @@ static uint8_t noise_state = 1;
 // unsigned samples on entry, signed VCA'd samples on exit); returns their
 // average for the reverb input. ~11 cycles/sample.
 static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t g) {
-  uint8_t n = 8, t, zero = 0, sl = 0, sh = 0;
+#ifdef __AVR__
+  // zero/sl/sh are cleared inside the asm: given as inputs holding 0, gcc
+  // put zero and sl in the same register, so "adc sh, zero" added the
+  // running sum (found by host/test/twin_engine.cc).
+  uint8_t n = 8, t, zero, sl, sh;
   asm volatile(
+    "clr %[z]"              "\n\t"
+    "clr %[sl]"             "\n\t"
+    "clr %[sh]"             "\n\t"
     "1: ld %[t], X"         "\n\t"
     "subi %[t], 0x80"       "\n\t"
     "mulsu %[t], %[g]"      "\n\t"
@@ -717,9 +765,22 @@ static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t
     "dec %[n]"              "\n\t"
     "brne 1b"               "\n\t"
     "clr r1"                "\n\t"
-    : [d] "+x" (d), [n] "+r" (n), [t] "=&a" (t), [sl] "+r" (sl), [sh] "+r" (sh)
-    : [g] "a" (g), [z] "r" (zero)
+    : [d] "+x" (d), [n] "+r" (n), [t] "=&a" (t), [sl] "=&r" (sl), [sh] "=&r" (sh),
+      [z] "=&r" (zero)
+    : [g] "a" (g)
     : "r0", "memory");
+#else
+  uint8_t sl, sh;
+  {
+    int16_t acc = 0;
+    for (uint8_t j = 0; j < 8; ++j) {
+      int8_t y = static_cast<int16_t>(static_cast<int8_t>(d[j] ^ 0x80) * g) >> 8;
+      d[j] = static_cast<uint8_t>(y);
+      acc += y;
+    }
+    sl = acc; sh = static_cast<uint16_t>(acc) >> 8;
+  }
+#endif
   int16_t sum = static_cast<int16_t>((static_cast<uint16_t>(sh) << 8) | sl);
   return static_cast<int8_t>(sum >> 3);
 }
@@ -728,6 +789,7 @@ static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t
 // wet a linear ramp in 8.8 fixed point. ~12 cycles/sample.
 static inline __attribute__((always_inline)) void WetGroup(
     const int8_t* y, uint8_t* out, int16_t wet, int16_t step) {
+#ifdef __AVR__
   uint8_t n = 8, t;
   asm volatile(
     "1: add %A[w], %A[s]"   "\n\t"
@@ -745,6 +807,12 @@ static inline __attribute__((always_inline)) void WetGroup(
     : [y] "+x" (y), [o] "+z" (out), [w] "+r" (wet), [n] "+r" (n), [t] "=&d" (t)
     : [s] "r" (step)
     : "memory");
+#else
+  for (uint8_t j = 0; j < 8; ++j) {
+    wet += step;
+    *out++ = SatAddOut(y[j], static_cast<int8_t>(static_cast<uint16_t>(wet) >> 8));
+  }
+#endif
 }
 
 /* static */
@@ -768,8 +836,7 @@ void Engine::Mix() {
   uint8_t drive = Clamp7(patch_.drive + (mod_[DST_DRIVE] >> 7)) << 1;
   uint8_t drive_gain = 16 + U8U8MulShift8(U8U8MulShift8(drive, drive), 239);
   ShaperUpdate(fold, drive_gain, false);
-  uint8_t page = static_cast<uint8_t>(
-      reinterpret_cast<uint16_t>(shaper[shaper_active]) >> 8);
+  const uint8_t* page = shaper[shaper_active];
 
   uint8_t* out = audio_block();
   if (!reverb_active) {

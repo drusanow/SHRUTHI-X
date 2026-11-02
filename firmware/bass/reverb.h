@@ -108,6 +108,7 @@ class Reverb {
     int8_t fbr = fb_r_;   // right tank output from the previous tick
     uint8_t decay = decay_;
     uint8_t damp = damp_;
+#ifdef __AVR__
     int8_t t, u, diffused;
     asm volatile(
       RVB_ALLPASS(0, 0, 37)
@@ -166,6 +167,49 @@ class Reverb {
         [mem] "i" (mem_)
       : "r0", "r30", "r31", "memory"
     );
+#else
+    // Host twin of the asm above (bit-exact): 8-bit saturating arithmetic,
+    // halving and products truncated toward zero.
+    int8_t (*mem)[256] = reinterpret_cast<int8_t (*)[256]>(mem_);
+    struct Op {
+      static int8_t sat(int16_t v) { return v > 127 ? 127 : (v < -128 ? -128 : v); }
+      static int8_t half(int8_t v) { return v / 2; }
+      static int8_t mul(int8_t a, uint8_t b) {
+        int16_t p = a * b;
+        int8_t hi = static_cast<int8_t>(static_cast<uint16_t>(p) >> 8);
+        if ((p & 0xff) && hi < 0) ++hi;
+        return hi;
+      }
+    };
+    uint8_t w = wp;
+    #define RVB_AP(pg, base, len) { \
+      int8_t d = mem[pg][static_cast<uint8_t>(w + (base) + (len))]; \
+      x = Op::sat(x - Op::half(d)); \
+      mem[pg][static_cast<uint8_t>(w + (base))] = x; \
+      x = Op::sat(Op::half(x) + d); }
+    RVB_AP(0, 0, 37)
+    RVB_AP(0, 38, 53)
+    int8_t dif = x;
+    x = Op::sat(x + Op::mul(fbr, decay));
+    RVB_AP(0, 92, 149)
+    mem[1][w] = x;
+    int8_t t = mem[1][static_cast<uint8_t>(w + 251)];
+    t = Op::sat(t - lpl);
+    lpl = Op::sat(lpl + Op::mul(t, damp));
+    mem[2][w] = lpl;
+    int8_t u = mem[2][static_cast<uint8_t>(w + 241)];
+    x = Op::sat(dif + Op::mul(u, decay));
+    RVB_AP(3, 0, 113)
+    RVB_AP(3, 114, 131)
+    mem[4][w] = x;
+    t = mem[4][static_cast<uint8_t>(w + 239)];
+    t = Op::sat(t - lpr);
+    lpr = Op::sat(lpr + Op::mul(t, damp));
+    mem[5][w] = lpr;
+    fbr = mem[5][static_cast<uint8_t>(w + 223)];
+    x = static_cast<int8_t>(Op::half(lpl) + Op::half(fbr));
+    #undef RVB_AP
+#endif
     lp_l_ = lpl;
     lp_r_ = lpr;
     fb_r_ = fbr;

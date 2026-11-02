@@ -8,10 +8,11 @@ Custom firmware for a Mutable Instruments **Shruthi-1** with the **Polivoks filt
 | Path | What |
 |---|---|
 | `firmware/bass/` | **Shruthi BASS**: new 3-oscillator bass synth firmware (own engine, editor, panel, asm mixer + reverb), reusing YAM's hardware layer and oscillators via `bass/shared.cc` (compiled with `-DBASS_BUILD`). Spec + measured budgets: `docs/bass-synth-spec.md`. Build: `make bass`, CPU table: `make bass-prof`, emulator page: `make web-bass`. |
+| `host/` | Host / WebAssembly build of the bass engine (`bass_host.cc` C API, shims for `avr/pgmspace.h`, display, time). `make host` (native test runner), `make wasm` (→ `web/bass_engine.wasm`), `make bass-twins` (asm vs C twins), `make bass-bitexact` (whole firmware vs host build, via `fw_driver` TRACE). |
 | `firmware/` | Full YAM source tree (`shruthi/` app, `avrlib/` = vendored pichenettes/avril, `tools/` = avril-firmware_tools). Git history: upstream baseline → gcc-7 build fixes → our changes. `git diff HEAD~1 -- firmware` style diffs show exactly what we changed. |
 | `sim/` | simavr harness: `driver.c` (oscillator micro-bench), `fw_driver.c` (whole-firmware run with Timer2/Timer1 interrupt emulation, glitch counter, PC histogram, audio capture, NRPN via MIDI scripts). |
 | `sim/scenarios/` | MIDI scripts (`<ms> <hex bytes>` per line). Make new ones with `mkmidi.py`. |
-| `web/` | Browser emulator (avr8js 0.21.0) + analog PWM/filter model. `assemble.py` → single self-contained `shruthi-bench.html`. |
+| `web/` | YAM page: browser emulator (avr8js 0.21.0) + analog PWM/filter model, `assemble.py` → `shruthi-bench.html`. Bass page: real-time wasm engine in an AudioWorklet (`bass-voice.js`, `bass.src.html`), `assemble_bass.py` → `shruthi-bass.html`; test `rttest.mjs` (PLAYWRIGHT_MODULE=/path/to/playwright if the local one has no browser). |
 | `tools/` | `hex2syx.py` (hex → bootloader SysEx, verified byte-identical against official YAM .syx), `add_strings.py` (insert strings into `resources.cc/.h` with renumbering). |
 | `releases/` | Shipped binaries (`.hex`/`.syx`, main + fastpwm), the emulator page, audio preview, upstream YAM zips. |
 | `docs/` | User-facing firmware notes, hardware facts, roadmap. |
@@ -63,8 +64,10 @@ Web emulator: `cd web && npm install && python3 assemble.py` → open `shruthi-b
 14. **Bass wavetables** are generated: edit `tools/bass_wavetables.py`, never `bass/wavetables.cc`. One array per table (AVR objects are limited to 32 KB).
 15. **Bass patch v2** (76 bytes): matrix at offset 44 (`kModMatrixOffset`), 3 bytes per slot. Sim scenarios must use v2 offsets (reverb mix is 41, not 45): `sim/scenarios/bass/` was regenerated for v2.
 16. **Bass MIDI** arrives through `USART0_RX_vect` (RXCIE0 set in Init), not the sample ISR.
-17. **Emulator `fastTimers`** (bass page only): valid only while the firmware uses timers 1/2 solely for the 510-cycle overflow interrupts and PWM. If firmware starts reading TCNTx or using compare interrupts, use the exact avr8js timers.
-18. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
+17. **Emulator `fastTimers`** (avr8js tests of the bass hex: `speedtest.mjs` etc.; the bass page itself runs the wasm build): valid only while the firmware uses timers 1/2 solely for the 510-cycle overflow interrupts and PWM. If firmware starts reading TCNTx or using compare interrupts, use the exact avr8js timers.
+18. **Bass C twins:** every AVR asm routine in `firmware/bass` has a C twin in the `#else` branch, and the host/wasm build must stay bit-exact with the AVR build. After any asm or engine change: `make bass-twins` and `make bass-bitexact`, then `make web-bass`. The host build has 32-bit `int` (AVR: 16-bit) and no `-fshort-enums`: keep arithmetic in explicit `int8/16_t` casts.
+19. **Inline asm inputs with equal constant values can share a register** (gcc merged a `zero` input with an accumulator that also started at 0 in `VcaGroup`). Clear scratch/zero registers inside the asm and declare them as early-clobber outputs.
+20. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
 
 ## Hardware facts (ATmega644p @ 20 MHz)
 

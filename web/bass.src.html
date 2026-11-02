@@ -140,11 +140,11 @@ td code { white-space: nowrap; }
   <header class="top">
     <div>
       <h1>Shruthi <em>BASS</em></h1>
-      <p class="lede">The new bass firmware for your Shruthi-1 with the Polivoks board, running on an emulated ATmega644p at 20&nbsp;MHz: three oscillators, band-limited wavetables, a Shruthi-style modulation matrix, fold and drive, and a dark 8-bit reverb.</p>
+      <p class="lede">The new bass firmware for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators, band-limited wavetables, a Shruthi-style modulation matrix, fold and drive, and a dark 8-bit reverb.</p>
     </div>
     <div class="chips">
       <span class="chip" id="chip-fw">Loading firmware…</span>
-      <span class="chip" id="chip-speed" title="Emulated time per second of real time. Below 100% the live sound has gaps; use Render a riff.">Speed —</span>
+      <span class="chip" id="chip-engine" title="Where the firmware runs: on the browser's audio thread (AudioWorklet), or on the page (fallback).">Engine —</span>
       <span class="chip" id="chip-audio">Audio off</span>
       <button class="btn" id="btn-sound" type="button">Sound on</button>
     </div>
@@ -152,7 +152,7 @@ td code { white-space: nowrap; }
 
   <div class="grid">
     <section class="panel" aria-label="Shruthi front panel">
-      <div class="brand"><b>Shruthi-1 <i>bass</i></b><span>stage 3 build · Polivoks</span></div>
+      <div class="brand"><b>Shruthi-1 <i>bass</i></b><span>stage 3.1 · Polivoks</span></div>
       <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
 
       <div class="switches" id="switches"></div>
@@ -183,13 +183,13 @@ td code { white-space: nowrap; }
     <div class="side">
       <section class="card">
         <h2>Patches</h2>
-        <p class="muted">Each one is sent to the firmware over MIDI (NRPN), as an editor would. Press Sound on, pick a patch, then play. Everything after that is the real firmware: change it from the panel.</p>
+        <p class="muted">Each one is sent to the firmware over MIDI (NRPN), as an editor would. Press Sound on, pick a patch, then play. Everything after that is the firmware itself: change it from the panel.</p>
         <div class="presets" id="presets"></div>
         <div class="row-render">
-          <button class="btn ghost" id="btn-render" type="button">Render a riff</button>
-          <span class="note" id="render-status">Plays a bass line on the current patch, rendered offline, so it never stutters.</span>
+          <button class="btn ghost" id="btn-render" type="button">Play a riff</button>
+          <button class="btn ghost" id="btn-midi" type="button">Connect MIDI</button>
+          <span class="note" id="render-status">A bass line on the current patch, timed to the sample.</span>
         </div>
-        <p class="note warn" id="slow-note" hidden>Your browser is emulating the chip slower than real time, so live playing will have gaps. Render a riff to hear patches cleanly.</p>
         <p class="err" id="err" hidden></p>
       </section>
 
@@ -222,113 +222,192 @@ td code { white-space: nowrap; }
           <div class="meter"><span class="k">same + 8 busy matrix slots</span><span class="v">21.2k peak</span></div>
         </div>
         <p class="note">The 21.2k figure is a single worst block; averaged over the audio buffer it stays under budget, so it plays without dropouts. One combination still overloads: hard sync above C4 with noise, fold and drive all modulated, reverb and all 8 slots busy at once (the LCD shows <b>!</b>).</p>
-        <p class="note">The browser stands in for the analog side: a 2-pole low-pass or band-pass for the Polivoks and a VCA, driven by the firmware's own cutoff, resonance and VCA voltages. On hardware the filter will sound rougher and louder. If the speed chip reads under 100%, your browser can't run the chip in real time and live playing will have gaps; Render a riff still plays cleanly.</p>
+        <p class="note">How this page runs: the firmware's C++ (engine, oscillators, wavetables, matrix, reverb, editor) is compiled to WebAssembly, with a C twin for each hand-written AVR assembly routine. Fed the same MIDI, it produces the same 8-bit samples as the AVR firmware in the cycle-accurate simulator, sample for sample. It runs on the browser's audio thread at a few percent of one core, so there is nothing to buffer and nothing to stutter.</p>
+        <p class="note">The browser stands in for the analog side: a 2-pole low-pass or band-pass for the Polivoks and a VCA, driven by the firmware's own cutoff, resonance and VCA voltages. On hardware the filter will sound rougher and louder.</p>
       </section>
     </div>
   </div>
 </div>
 
-<script id="engine">
-/*ENGINE*/
-</script>
-<script type="text/plain" id="fw">/*FWBASS*/</script>
+<script type="text/plain" id="wasm">/*WASM*/</script>
+<script id="voice">/*VOICE*/</script>
+<script id="enginejs">/*ENGINEJS*/</script>
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const errBox = $('err');
 const showError = (msg) => { errBox.textContent = msg; errBox.hidden = false; };
 
-const hex = document.getElementById('fw').textContent;
-$('chip-fw').textContent = 'BASS stage 3 loaded';
+// Firmware engine (WebAssembly) and the voice wrapper around it.
+const b64 = $('wasm').textContent.trim();
+const wasmBytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const VOICE_SRC = $('voice').textContent, ENGINE_JS_SRC = $('enginejs').textContent;
+let factory;
+try { factory = bassEngineFactory(wasmBytes); }
+catch (err) { showError('Could not start the engine: ' + (err && err.message || err)); throw err; }
+const wasmModule = factory.module || null;
+$('chip-fw').textContent = 'BASS stage 3.1 loaded';
 $('chip-fw').classList.add('ok');
 
-// Start the emulator in a Web Worker built from the inline engine script; if
-// workers are refused, run the same engine on the page thread.
-const ENGINE_SRC = document.getElementById('engine').textContent;
-function startEngine(onMessage) {
-  return new Promise((resolve) => {
-    const fallback = () => {
-      const handle = createLiveEngine((m) => setTimeout(() => onMessage(m), 0));
-      resolve({ postMessage: (m) => handle(m), mainThread: true });
-    };
-    let w;
+function setEngineChip(t, cls) { const c = $('chip-engine'); c.textContent = t; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
+
+const WORKLET = ENGINE_JS_SRC + VOICE_SRC + `
+class BassProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const o = options.processorOptions;
+    const f = bassEngineFactory(o.module || o.bytes);
+    this.v = new BassVoice(f.make, sampleRate, o.snapshot);
+    this.port.postMessage({ t: 'kind', kind: f.kind });
+    this.n = 0; this.every = Math.round(sampleRate / 30);
+    this.port.onmessage = (e) => this.v.handle(e.data);
+    this.port.postMessage(this.v.ui(true));
+  }
+  process(inputs, outputs) {
+    const out = outputs[0];
+    this.v.process(out[0]);
+    for (let c = 1; c < out.length; c++) out[c].set(out[0]);
+    this.n += out[0].length;
+    if (this.n >= this.every) { this.n = 0; this.port.postMessage(this.v.ui(false)); }
+    return true;
+  }
+}
+registerProcessor('shruthi-bass', BassProcessor);
+`;
+
+let ctx = null, soundOn = false, engineKind = '';
+async function startAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = new AC({ latencyHint: 'interactive' });
+  await ctx.resume();
+  const snapshot = engine.voice.snapshot();
+  clearInterval(engine.timer);
+  try {
+    if (!ctx.audioWorklet) throw new Error('no AudioWorklet');
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    let node;
     try {
-      const url = URL.createObjectURL(new Blob([ENGINE_SRC], { type: 'text/javascript' }));
-      w = new Worker(url, { name: 'live' });
-    } catch (e) { return fallback(); }
-    const timer = setTimeout(() => { w.terminate(); fallback(); }, 4000);
-    w.onerror = (e) => { e.preventDefault?.(); clearTimeout(timer); w.terminate(); fallback(); };
-    w.onmessage = (e) => {
-      if (e.data.type !== 'ready') return;
-      clearTimeout(timer);
-      w.onerror = (ev) => showError('Emulator error: ' + (ev.message || 'worker error'));
-      w.onmessage = (ev) => onMessage(ev.data);
-      resolve(w);
-    };
-  });
+      node = new AudioWorkletNode(ctx, 'shruthi-bass', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { module: wasmModule || wasmBytes, snapshot } });
+    } catch (e) {
+      node = new AudioWorkletNode(ctx, 'shruthi-bass', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { bytes: wasmBytes, snapshot } });
+    }
+    node.onprocessorerror = () => showError('The audio engine stopped. Reload the page.');
+    const chip = (kind) => setEngineChip('Engine: audio thread, ' + ctx.sampleRate / 1000 + ' kHz' + (kind === 'js' ? ' (JS)' : ''), 'ok');
+    node.port.onmessage = (e) => { if (e.data.t === 'kind') { engineKind = e.data.kind; chip(engineKind); } else onUi(e.data); };
+    node.connect(ctx.destination);
+    engine.port = node.port; engine.mode = 'worklet';
+    if (!engineKind) chip(factory.kind);
+  } catch (err) {
+    // Fallback: same voice on the page thread.
+    const v = new BassVoice(factory.make, ctx.sampleRate, snapshot);
+    engine.voice = v; engine.mode = 'page-audio';
+    const sp = ctx.createScriptProcessor(2048, 0, 1);
+    let n = 0;
+    sp.onaudioprocess = (e) => { v.process(e.outputBuffer.getChannelData(0)); if ((n += 2048) >= ctx.sampleRate / 20) { n = 0; onUi(v.ui(false)); } };
+    sp.connect(ctx.destination);
+    engine.send = (m) => v.handle(m);
+    setEngineChip('Engine: page thread' + (factory.kind === 'js' ? ' (JS)' : ''), '');
+  }
+}
+function beep() {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = 660; g.gain.setValueAtTime(0.0001, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.15);
+  o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.18);
+}
+function setAudioStatus(text, cls) { const c = $('chip-audio'); c.textContent = text; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
+$('btn-sound').onclick = async () => {
+  try {
+    if (!ctx) { await startAudio(); soundOn = true; beep(); }
+    else { soundOn = !soundOn; if (soundOn) { await ctx.resume(); beep(); } engine.send({ t: 'mute', on: !soundOn }); }
+    $('btn-sound').textContent = soundOn ? 'Sound off' : 'Sound on';
+    if (!soundOn) setAudioStatus('Audio off', '');
+  } catch (err) { showError('Could not start audio: ' + (err && err.message || err)); }
+};
+const wake = () => { if (soundOn && ctx && ctx.state !== 'running') ctx.resume(); };
+window.addEventListener('pointerdown', wake);
+window.addEventListener('keydown', wake);
+
+/* ---------- Panel state from the firmware ---------- */
+let lcdText = ' '.repeat(16) + '\n' + ' '.repeat(16);
+let peakHold = 0, lastStatus = 0;
+function onUi(m) {
+  if (m.lcd !== undefined) { lcdText = m.lcd; drawLcd(); }
+  if (m.leds !== undefined) setLeds(m.leds);
+  if (m.lp !== undefined) $('flt-mode').textContent = m.lp ? 'LP' : 'BP';
+  if (engine.mode === 'page') return;
+  peakHold = Math.max(peakHold, m.peak || 0);
+  const now = performance.now();
+  if (now - lastStatus > 250) {
+    lastStatus = now;
+    if (!soundOn) setAudioStatus('Audio off', '');
+    else if (ctx.state !== 'running') setAudioStatus('Audio blocked: click Sound on again', 'bad');
+    else if (peakHold < 0.003) setAudioStatus('Audio on: play a key', '');
+    else setAudioStatus('Audio ' + (20 * Math.log10(peakHold)).toFixed(0) + ' dB', 'ok');
+    window.__bassPeak = peakHold;
+    peakHold = 0;
+  }
 }
 
 /* ---------- LCD ---------- */
 const lcd = $('lcd'), lg = lcd.getContext('2d');
-let lcdState = { ddram: new Uint8Array(128).fill(32), cgram: new Uint8Array(64) };
 const CELL_W = 38, CELL_H = 58, PAD_X = 16, PAD_Y = 8;
 function drawLcd() {
   const st = getComputedStyle(document.documentElement);
   const bg = st.getPropertyValue('--lcd-bg').trim(), ink = st.getPropertyValue('--lcd-ink').trim(), ghost = st.getPropertyValue('--lcd-ghost').trim();
   lg.fillStyle = bg; lg.fillRect(0, 0, lcd.width, lcd.height);
+  lg.font = `${CELL_H - 6}px VT323, monospace`; lg.textBaseline = 'top'; lg.textAlign = 'center';
   for (let row = 0; row < 2; row++) for (let col = 0; col < 16; col++) {
-    const code = lcdState.ddram[row * 64 + col];
+    const code = lcdText.charCodeAt(row * 17 + col) || 32;
     const x = PAD_X + col * CELL_W, y = PAD_Y + row * CELL_H;
     lg.fillStyle = ghost; lg.fillRect(x, y, CELL_W - 6, CELL_H - 8);
-    if (code < 8) {
-      const px = (CELL_W - 6) / 5, py = (CELL_H - 8) / 8;
+    if (code > 32) {
       lg.fillStyle = ink;
-      for (let r = 0; r < 8; r++) { const bits = lcdState.cgram[code * 8 + r]; for (let c = 0; c < 5; c++) if (bits & (0x10 >> c)) lg.fillRect(x + c * px + 0.5, y + r * py + 0.5, px - 1, py - 1); }
-    } else if (code !== 32) {
-      lg.fillStyle = ink; lg.font = `${CELL_H - 6}px VT323, monospace`; lg.textBaseline = 'top'; lg.textAlign = 'center';
       let ch = String.fromCharCode(code);
       if (code === 0x7e) ch = '→'; else if (code === 0x7f) ch = '←'; else if (code > 0x7f) ch = '▪';
       lg.fillText(ch, x + (CELL_W - 6) / 2, y - 2);
     }
   }
   updatePotLabels();
+  window.__bassLcd = lcdText;
 }
 
 /* ---------- Switches & LEDs ---------- */
-// Bass firmware: switch i (mask 0x20 >> i) opens page group i and lights LED i.
 const GROUPS = ['osc', 'mix', 'filter', 'env', 'mod', 'fx'];
-let swByte = 0xff;
 const ledEls = [];
 GROUPS.forEach((label, i) => {
-  const mask = 0x20 >> i;
   const col = document.createElement('div'); col.className = 'swcol';
   const led = document.createElement('div'); led.className = 'led'; ledEls[i] = led;
   const b = document.createElement('button'); b.className = 'sw'; b.type = 'button'; b.id = 'sw-' + label; b.setAttribute('aria-label', label + ' button');
   const lab = document.createElement('div'); lab.className = 'swlabel'; lab.textContent = label;
-  // The firmware debounces over ~30 ms, so hold every press for at least 90 ms.
-  let downAt = 0, upTimer = 0;
-  const send = (down) => { swByte = down ? (swByte & ~mask) : (swByte | mask); b.classList.toggle('down', down); live?.postMessage({ type: 'switches', byte: swByte }); };
-  const press = (down) => {
-    clearTimeout(upTimer);
-    if (down) { downAt = performance.now(); send(true); return; }
-    const wait = 90 - (performance.now() - downAt);
-    if (wait > 0) upTimer = setTimeout(() => send(false), wait); else send(false);
-  };
-  b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); press(true); });
-  b.addEventListener('pointerup', () => press(false));
-  b.addEventListener('pointercancel', () => press(false));
-  b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(true); } });
-  b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') press(false); });
+  const down = (on) => b.classList.toggle('down', on);
+  b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); down(true); engine.send({ t: 'sw', i }); });
+  b.addEventListener('pointerup', () => down(false));
+  b.addEventListener('pointercancel', () => down(false));
+  b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); down(true); engine.send({ t: 'sw', i }); } });
+  b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') down(false); });
   col.append(led, b, lab); $('switches').append(col);
 });
 function setLeds(v) { for (let i = 0; i < 6; i++) ledEls[i]?.classList.toggle('on', !!(v & (1 << i))); }
 
-/* ---------- Encoder ---------- */
+/* ---------- Encoder (hold the push 0.8 s to reload the init patch) ---------- */
 let rot = 0;
 const knob = $('knob');
-function turn(dir) { rot += dir * 18; knob.style.setProperty('--rot', rot + 'deg'); live?.postMessage({ type: 'encoder', dir }); }
+function turn(dir) { rot += dir * 18; knob.style.setProperty('--rot', rot + 'deg'); engine.send({ t: 'enc', d: dir }); }
 $('enc-l').onclick = () => turn(-1);
 $('enc-r').onclick = () => turn(1);
-const encPress = (down) => live?.postMessage({ type: 'click', down });
+let pushAt = 0, longTimer = 0, longSent = false;
+function encPress(down) {
+  if (down) {
+    if (pushAt) return;
+    pushAt = performance.now(); longSent = false;
+    longTimer = setTimeout(() => { longSent = true; engine.send({ t: 'click', long: true }); }, 800);
+  } else if (pushAt) {
+    clearTimeout(longTimer); pushAt = 0;
+    if (!longSent) engine.send({ t: 'click', long: false });
+  }
+}
 $('enc-c').addEventListener('pointerdown', () => encPress(true));
 $('enc-c').addEventListener('pointerup', () => encPress(false));
 $('enc-c').addEventListener('pointercancel', () => encPress(false));
@@ -340,7 +419,7 @@ knob.addEventListener('keyup', (e) => { if (e.key === 'Enter') encPress(false); 
 let dragY = null, dragAcc = 0, dragMoved = false;
 knob.addEventListener('pointerdown', (e) => { knob.setPointerCapture(e.pointerId); dragY = e.clientY; dragAcc = 0; dragMoved = false; });
 knob.addEventListener('pointermove', (e) => { if (dragY === null) return; dragAcc += dragY - e.clientY; dragY = e.clientY; while (Math.abs(dragAcc) >= 14) { turn(dragAcc > 0 ? 1 : -1); dragAcc -= Math.sign(dragAcc) * 14; dragMoved = true; } });
-knob.addEventListener('pointerup', () => { if (dragY !== null && !dragMoved) { encPress(true); setTimeout(() => encPress(false), 80); } dragY = null; });
+knob.addEventListener('pointerup', () => { if (dragY !== null && !dragMoved) engine.send({ t: 'click', long: false }); dragY = null; });
 
 /* ---------- Pots: labelled from the LCD ---------- */
 const potLabels = [], potValues = [];
@@ -350,12 +429,12 @@ for (let i = 0; i < 4; i++) {
   $('pots').append(w);
   potLabels[i] = w.querySelector('b'); potValues[i] = w.querySelector('output');
   const inp = w.querySelector('input');
-  inp.addEventListener('input', () => live?.postMessage({ type: 'pot', index: i, volts: inp.value / 127 * 5 }));
+  inp.addEventListener('input', () => engine.send({ t: 'pot', i, v: +inp.value }));
 }
 // Line 1 shows ">lab lab lab lab" (4 x 4 characters) except while a page
 // name flashes; line 2 shows the four values in the same columns.
 function updatePotLabels() {
-  const d = lcdState.ddram, row0 = String.fromCharCode(...d.slice(0, 16)), row1 = String.fromCharCode(...d.slice(64, 80));
+  const row0 = lcdText.slice(0, 16), row1 = lcdText.slice(17, 33);
   const isLabels = [0, 4, 8, 12].every((c) => row0[c] === ' ' || row0[c] === '>');
   for (let i = 0; i < 4; i++) {
     if (isLabels) potLabels[i].textContent = row0.slice(i * 4 + 1, i * 4 + 4).trim() || '—';
@@ -368,8 +447,8 @@ let octave = 2;
 const held = new Set();
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15 };
-function noteOn(n) { if (held.has(n)) return; held.add(n); live?.postMessage({ type: 'midi', bytes: [0x90, n, 100] }); keyEls.get(n)?.classList.add('down'); }
-function noteOff(n) { if (!held.has(n)) return; held.delete(n); live?.postMessage({ type: 'midi', bytes: [0x80, n, 0] }); keyEls.get(n)?.classList.remove('down'); }
+function noteOn(n) { if (held.has(n)) return; held.add(n); engine.send({ t: 'midi', bytes: [0x90, n, 100] }); keyEls.get(n)?.classList.add('down'); }
+function noteOff(n) { if (!held.has(n)) return; held.delete(n); engine.send({ t: 'midi', bytes: [0x80, n, 0] }); keyEls.get(n)?.classList.remove('down'); }
 const keyEls = new Map();
 function buildKeys() {
   const wrap = $('keys'); wrap.innerHTML = ''; keyEls.clear();
@@ -406,7 +485,21 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (k in KEYMAP) noteOff(12 * octave + KEYMAP[k]); });
 
-$('wheel').addEventListener('input', (e) => live?.postMessage({ type: 'midi', bytes: [0xb0, 1, +e.target.value] }));
+$('wheel').addEventListener('input', (e) => engine.send({ t: 'midi', bytes: [0xb0, 1, +e.target.value] }));
+
+/* ---------- MIDI keyboard (Web MIDI, where the browser allows it) ---------- */
+$('btn-midi').onclick = async () => {
+  try {
+    if (!navigator.requestMIDIAccess) throw new Error('this browser has no Web MIDI');
+    const access = await navigator.requestMIDIAccess();
+    const hook = () => {
+      let n = 0;
+      access.inputs.forEach((inp) => { n++; inp.onmidimessage = (ev) => { const d = Array.from(ev.data); if (d[0] < 0xf0) engine.send({ t: 'midi', bytes: d }); }; });
+      $('btn-midi').textContent = n ? `MIDI: ${n} input${n > 1 ? 's' : ''}` : 'MIDI: no inputs';
+    };
+    access.onstatechange = hook; hook();
+  } catch (err) { $('render-status').textContent = 'MIDI unavailable here (' + (err && err.message || err) + '). The on-screen keys and your computer keyboard still play.'; }
+};
 
 /* ---------- Patches over NRPN (byte offset = NRPN number) ---------- */
 function nrpn(offset, value) {
@@ -454,142 +547,19 @@ const PRESETS = [
   { name: 'PPG keys', d: 'digital + analog tables, S&H scan', p: { osc: [[18, 44, 12, 0, 100], [13, 70, 0, 5, 70], [0, 0, 0, 0, 0]], sub: 0, cutoff: 90, res: 18, fenv: 20, flt: [0, 50, 40, 40], amp: [0, 70, 60, 55], lfo: [[70, 5], [30, 1]], rvb: 50, rvbDecay: 100, rvbDamp: 80, mod: [[0, 6, 12], [2, 7, 30], [4, 18, 16]], name: 'ppg keys' } },
   { name: 'Init', d: 'saw + square + sub', p: {} },
 ];
+
 for (const pr of PRESETS) {
   const b = document.createElement('button'); b.type = 'button';
   b.innerHTML = `<b>${pr.name}</b><span>${pr.d}</span>`;
   b.onclick = () => {
     document.querySelectorAll('.presets button').forEach((x) => x.classList.remove('on'));
     b.classList.add('on');
-    const bytes = patchBytes(pr.p).flatMap((v, i) => nrpn(i, v));
-    live?.postMessage({ type: 'midi', bytes });
+    engine.send({ t: 'midi', bytes: patchBytes(pr.p).flatMap((v, i) => nrpn(i, v)) });
   };
   $('presets').append(b);
 }
 
-/* ---------- Audio: one continuous stream -> Polivoks stand-in -> VCA ---------- */
-// The emulator hands over chunks of 8-bit samples (39.2 kHz) plus the
-// firmware's cutoff / resonance / VCA control voltages. They go into one ring
-// buffer that a single audio callback resamples and filters per sample, so
-// chunk timing jitter never reaches the output. If the emulator falls
-// behind, the stream pauses and rebuffers once instead of chopping.
-const LIVE_RATE = 39216;
-const RING = 1 << 19;                 // 13 s of input
-let audio = null, filterLp = true;
-function setAudioStatus(text, cls) { const c = $('chip-audio'); c.textContent = text; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
-class LiveAudio {
-  constructor() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    const ctx = this.ctx = new AC();
-    this.step = LIVE_RATE / ctx.sampleRate;
-    this.buf = new Float32Array(RING);
-    this.cut = new Uint8Array(RING); this.res = new Uint8Array(RING); this.amp = new Uint8Array(RING);
-    this.w = 0; this.r = 0; this.playing = false; this.rendered = 0;
-    this.target = Math.round(0.12 * LIVE_RATE);
-    this.maxLag = Math.round(0.4 * LIVE_RATE);
-    this.ic1 = 0; this.ic2 = 0; this.dcx = 0; this.dcy = 0; this.vs = 0;
-    this.a1 = 1; this.a2 = 0; this.a3 = 0; this.k = 1.4; this.lpMode = filterLp;
-    this.chunks = 0; this.underruns = 0; this.on = true; this.failed = false; this.peak = 0;
-    this.node = ctx.createScriptProcessor(1024, 0, 1);
-    this.node.onaudioprocess = (e) => this.render(e.outputBuffer.getChannelData(0));
-    this.node.connect(ctx.destination);
-    this.meterTimer = setInterval(() => {
-      if (!this.on || this.failed) return;
-      const p = this.peak; this.peak = 0;
-      if (ctx.state !== 'running') setAudioStatus('Audio blocked: click Sound on again', 'bad');
-      else if (!this.chunks) setAudioStatus('Audio on: waiting for the emulator', '');
-      else if (!this.playing) setAudioStatus('Audio: buffering', '');
-      else if (p < 0.003) setAudioStatus('Audio on: play a key', '');
-      else setAudioStatus('Audio ' + (20 * Math.log10(p)).toFixed(0) + ' dB', 'ok');
-    }, 250);
-  }
-  setMode(lp) { this.lpMode = lp; }
-  beep() {
-    const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
-    o.frequency.value = 660; g.gain.setValueAtTime(0.0001, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
-    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.2);
-  }
-  // Append samples; the n/3 control points are spread evenly over them.
-  push(samples, controls, fromRender) {
-    if (!this.on || this.failed) return;
-    if (this.rendered > this.r && !fromRender) return;   // a render is playing
-    const n = samples.length, nc = controls.length / 3;
-    const M = RING - 1;
-    for (let i = 0; i < n; i++) {
-      const j = Math.min(nc - 1, Math.floor(i * nc / n)) * 3;
-      const at = (this.w + i) & M;
-      this.buf[at] = (samples[i] - 128) / 128;
-      if (nc) { this.cut[at] = controls[j]; this.res[at] = controls[j + 1]; this.amp[at] = controls[j + 2]; }
-    }
-    this.w += n;
-    this.chunks++;
-    // Emulator ahead of the audio clock (rare): drop the backlog, keep the tail.
-    if (!fromRender && this.w - this.r > this.maxLag) this.r = this.w - this.target;
-  }
-  playRender(samples, controls) {
-    this.r = this.w; this.playing = false;
-    this.push(samples, controls, true);
-    this.rendered = this.w;
-    this.playing = true;
-  }
-  coeffs(cutByte, resByte) {
-    const fc = Math.min(18000, 16 * Math.pow(2, cutByte / 24.5));
-    const g = Math.tan(Math.PI * fc / this.ctx.sampleRate);
-    const k = 2 - (resByte / 255) * 1.92;          // damping: 2 (flat) .. 0.08 (screaming)
-    this.k = k;
-    this.a1 = 1 / (1 + g * (g + k)); this.a2 = g * this.a1; this.a3 = g * this.a2;
-  }
-  render(out) {
-    const n = out.length, M = RING - 1;
-    if (!this.on || this.failed) { out.fill(0); return; }
-    if (!this.playing) {
-      if (this.w - this.r >= this.target) this.playing = true;
-      else { out.fill(0); return; }
-    }
-    let { r, ic1, ic2, dcx, dcy, vs } = this;
-    const step = this.step;
-    let peak = this.peak;
-    for (let i = 0; i < n; i++) {
-      if (this.w - r < 2) {           // starved: stop and rebuffer
-        this.playing = false; this.underruns++;
-        for (; i < n; i++) out[i] = 0;
-        break;
-      }
-      const idx = Math.floor(r), frac = r - idx, a = idx & M;
-      const x = this.buf[a] + (this.buf[(idx + 1) & M] - this.buf[a]) * frac;
-      if ((i & 15) === 0) this.coeffs(this.cut[a], this.res[a]);
-      // DC blocker, then a TPT state-variable filter (2-pole, like the
-      // Polivoks) with soft saturation in the band-pass state for grit.
-      dcy = x - dcx + 0.9995 * dcy; dcx = x;
-      const v3 = dcy - ic2;
-      const v1 = this.a1 * ic1 + this.a2 * v3;
-      const v2 = ic2 + this.a2 * ic1 + this.a3 * v3;
-      ic1 = 2 * v1 - ic1; ic1 = ic1 / (1 + 0.15 * Math.abs(ic1));
-      ic2 = 2 * v2 - ic2;
-      vs += (this.amp[a] / 255 - vs) * 0.01;
-      // Soft limiter: a screaming resonance should not hard-clip the output.
-      const y = Math.tanh((this.lpMode ? v2 : v1 * 1.6) * vs * 0.5);
-      out[i] = y;
-      const ay = y < 0 ? -y : y; if (ay > peak) peak = ay;
-      r += step;
-    }
-    Object.assign(this, { r, ic1, ic2, dcx, dcy, vs, peak });
-  }
-}
-$('btn-sound').onclick = async () => {
-  try {
-    if (!audio) { audio = new LiveAudio(); audio.setMode(filterLp); await audio.ctx.resume(); audio.beep(); $('btn-sound').textContent = 'Sound off'; return; }
-    audio.on = !audio.on;
-    if (audio.on) { audio.r = audio.w; audio.playing = false; await audio.ctx.resume(); audio.beep(); } else { await audio.ctx.suspend(); setAudioStatus('Audio off', ''); }
-    $('btn-sound').textContent = audio.on ? 'Sound off' : 'Sound on';
-  } catch (err) { showError('Could not start audio: ' + (err && err.message || err)); }
-};
-const wake = () => { if (audio?.on && audio.ctx.state !== 'running') audio.ctx.resume(); };
-window.addEventListener('pointerdown', wake);
-window.addEventListener('keydown', wake);
-
-/* ---------- Offline render: a riff on the current patch, never stutters ---------- */
+/* ---------- A riff on the current patch, scheduled sample-accurately ---------- */
 function riffEvents() {
   const base = 12 * octave;   // the keyboard's lowest C
   const seq = [0, 0, 12, 0, 3, 0, 5, 7, 0, 0, 12, 10, 7, 5, 3, 2];
@@ -603,43 +573,34 @@ function riffEvents() {
   return ev;
 }
 $('btn-render').onclick = async () => {
-  if (!audio) { $('btn-sound').click(); await new Promise((r) => setTimeout(r, 200)); }
-  $('btn-render').disabled = true; $('render-status').textContent = 'Rendering…';
+  if (!soundOn) await $('btn-sound').onclick();
   held.forEach(noteOff);
-  live.postMessage({ type: 'render', events: riffEvents(), seconds: 6 });
+  engine.send({ t: 'riff', events: riffEvents() });
+  $('render-status').textContent = 'Playing a riff live on the current patch.';
 };
 
-/* ---------- Live emulator ---------- */
-function onLive(m) {
-  if (m.type === 'ready') return;
-  if (m.type === 'lcd') { lcdState = m; drawLcd(); }
-  else if (m.type === 'leds') setLeds(m.value);
-  else if (m.type === 'filter') { filterLp = !!(m.value & 4); $('flt-mode').textContent = filterLp ? 'LP' : 'BP'; audio?.setMode(filterLp); }
-  else if (m.type === 'speed') {
-    const c = $('chip-speed'), pct = Math.round(m.ratio * 100);
-    c.textContent = 'Speed ' + pct + '% of real time' + (live?.mainThread ? ' (page thread)' : '');
-    c.classList.toggle('ok', pct >= 100); c.classList.toggle('bad', pct < 95);
-    $('slow-note').hidden = pct >= 95;
-  }
-  else if (m.type === 'rendered') {
-    audio?.playRender(m.samples, m.controls);
-    $('btn-render').disabled = false;
-    $('render-status').textContent = 'Playing ' + (m.samples.length / LIVE_RATE).toFixed(1) + ' s rendered offline.';
-  }
-  else if (m.type === 'audio') {
-    audio?.push(m.samples, m.controls);
-    let lo = 255, hi = 0, vca = 0;
-    for (const v of m.samples) { if (v < lo) lo = v; if (v > hi) hi = v; }
-    for (let j = 2; j < m.controls.length; j += 3) vca = Math.max(vca, m.controls[j]);
-    window.__bassStats = { chunks: (window.__bassStats?.chunks || 0) + 1, span: hi - lo, vca };
-  }
-  else if (m.type === 'error') showError('Emulator error: ' + m.message);
-}
 drawLcd();
 document.fonts?.ready.then(drawLcd);
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', drawLcd);
 new MutationObserver(drawLcd).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-window.__underruns = () => audio ? audio.underruns : 0;
-const live = await startEngine(onLive);
-live.postMessage({ type: 'boot', hex, fastTimers: true });
+// Until sound is on, the firmware runs on the page in real time (silently),
+// so the panel works straight away. Sound on moves its state (the wasm
+// memory) to the audio thread.
+var engine = {
+  mode: 'page', voice: new BassVoice(factory.make, 39215.686, null), port: null, timer: 0, last: 0,
+  send(m) { if (this.port) this.port.postMessage(m); else { this.voice.handle(m); this.pageTick(); } },
+  pageTick() {
+    const now = performance.now();
+    const due = Math.min(200, Math.floor((now - this.last) * 39.215686 / 40));
+    if (due > 0) { this.last = now; for (let i = 0; i < due; i++) this.voice.renderBlock(); }
+    onUi(this.voice.ui(false));
+  },
+};
+engine.last = performance.now();
+engine.timer = setInterval(() => engine.pageTick(), 30);
+onUi(engine.voice.ui(true));
+setEngineChip('Engine: idle (sound off)', '');
+
+window.__bassEngine = engine;
+window.__bassKind = () => engineKind || factory.kind;
 </script>

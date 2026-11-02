@@ -37,6 +37,7 @@ static inline void RenderWavetable(
       static_cast<uint16_t>(mip) * kWavetableMipBytes +
       static_cast<uint16_t>(frame) * kWavetableFrameBytes;
   uint8_t p0 = state->p0, p1 = state->p1, p2 = state->p2;
+#ifdef __AVR__
   uint8_t n = 40;
   uint8_t t, f, nf, s0, s1, ra;
   uint16_t acc;  // movw needs an even register pair
@@ -122,6 +123,25 @@ static inline void RenderWavetable(
         [xf] "r" (xf), [nxf] "r" (nxf)
       : "r0", "r30", "r31", "memory");
   }
+#else
+  // Host twin of the asm above (bit-exact).
+  for (uint8_t i = 0; i < 40; ++i) {
+    uint32_t p = (static_cast<uint32_t>(p2) << 16) | (static_cast<uint32_t>(p1) << 8) | p0;
+    p = (p + ((static_cast<uint32_t>(i2) << 16) | (static_cast<uint32_t>(i1) << 8) | i0)) & 0xffffff;
+    p0 = p; p1 = p >> 8; p2 = p >> 16;
+    uint8_t t = p2 >> 1;
+    uint8_t f = static_cast<uint8_t>(((p2 & 1) << 7) | (p1 >> 1));
+    uint8_t nf = ~f;
+    uint8_t ra = static_cast<uint16_t>(pgm_read_byte(a + t) * nf + pgm_read_byte(a + t + 1) * f) >> 8;
+    if (!xf) {
+      *out++ = ra;
+      continue;
+    }
+    const prog_uint8_t* bb = a + kWavetableFrameBytes;
+    uint8_t rb = static_cast<uint16_t>(pgm_read_byte(bb + t) * nf + pgm_read_byte(bb + t + 1) * f) >> 8;
+    *out++ = static_cast<uint16_t>(ra * static_cast<uint8_t>(~xf) + rb * xf) >> 8;
+  }
+#endif
   state->p0 = p0;
   state->p1 = p1;
   state->p2 = p2;

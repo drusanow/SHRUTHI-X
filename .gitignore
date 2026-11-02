@@ -16,3 +16,11 @@ dist/
 firmware/build-fast/
 web/shruthi-bass.html
 web/node_modules
+host/obj/
+host/bass_native
+host/test/*.elf
+host/test/*.host
+host/test/*.txt
+host/test/tr_host
+host/test/te_host
+web/rt*.png

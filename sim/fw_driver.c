@@ -76,6 +76,14 @@ int main(int argc, char** argv) {
   unsigned long long measure_from = 0;
   unsigned glitches = 0; uint8_t last_g = avr->data[gaddr];
   unsigned long long last_glitch_cycle = 0;
+  // TRACE=<file>: log every Engine::ProcessBlock entry ("B") and every MIDI
+  // byte the main loop consumes ("M xx"), so the host build can replay the
+  // exact same block/byte schedule (host/native_main.cc --trace).
+  FILE* trace = getenv("TRACE") ? fopen(getenv("TRACE"), "w") : 0;
+  unsigned trace_pb = getenv("TRACE_PB") ? strtoul(getenv("TRACE_PB"), 0, 16) >> 1 : 0;
+  unsigned trace_rd = getenv("TRACE_RD") ? strtoul(getenv("TRACE_RD"), 0, 16) : 0;
+  unsigned trace_buf = getenv("TRACE_BUF") ? strtoul(getenv("TRACE_BUF"), 0, 16) : 0;
+  uint8_t trace_last_rd = 0;
   while (avr->cycle < end) {
     // Feed MIDI bytes, paced at the 31250 baud byte time.
     if (ei < nev && avr->cycle >= ev[ei].t * 20000ULL && avr->cycle >= next_byte) {
@@ -86,7 +94,7 @@ int main(int argc, char** argv) {
     if (avr->cycle >= next_tick) {
       next_tick += 512;
       if ((avr->data[0x70] & 1) && t2ovf) avr_raise_interrupt(avr, t2ovf);
-      if (wav && measure_from && avr->cycle > measure_from) fputc(avr->data[0x8a], wav);
+      if (wav && (getenv("RAWALL") || (measure_from && avr->cycle > measure_from))) fputc(avr->data[0x8a], wav);
       if ((avr->data[0x6f] & 1) && t1ovf) {
         if (!next_t1) next_t1 = avr->cycle + 512;
       }
@@ -97,6 +105,11 @@ int main(int argc, char** argv) {
     int st = avr_run(avr);
     if (st == cpu_Done || st == cpu_Crashed) { fprintf(stderr, "cpu stopped state=%d pc=%04x\n", st, avr->pc); break; }
     uint16_t sp = avr->data[0x5d] | (avr->data[0x5e] << 8);
+    if (trace) {
+      if (avr->pc == trace_pb * 2) fputs("B\n", trace);
+      uint8_t r = avr->data[trace_rd];
+      while (trace_last_rd != r) { fprintf(trace, "M %02x\n", avr->data[trace_buf + trace_last_rd]); trace_last_rd = (trace_last_rd + 1) & 31; }
+    }
     if (avr->cycle > 1000000ULL && sp < min_sp) min_sp = sp;
     if (!inside && avr->pc == pb) { ++pb_total; inside = 1; in_pb = avr->cycle; sp_entry = sp; }
     else if (inside && sp > sp_entry) {

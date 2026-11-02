@@ -5,7 +5,7 @@ MAKEFW  := $(MAKE) -C $(FW) -f shruthi/makefile AVRLIB_TOOLS_PATH=
 BASEDEF := -DDISABLE_DEFAULT_UART_RX_ISR -fno-toplevel-reorder
 NAME    := shruthi1_YAM0.05_braids1
 
-.PHONY: all fw fast syx web sim bench check clean size bass bass-prof web-bass
+.PHONY: all fw fast syx web sim bench check clean size bass bass-prof web-bass host wasm bass-twins bass-bitexact
 
 all: syx
 
@@ -40,8 +40,21 @@ bass:
 bass-prof: bass sim
 	cd sim && for s in scenarios/bass/t_*.txt; do printf "%-28s " $$s; bash prof.sh ../dist/shruthi1_bass.elf $$s 1.5 2>&1 | head -1 | grep -o "pb_max=[0-9]* budget=[0-9]* glitches=[0-9]*"; done
 
-# Browser emulator page for the bass firmware.
-web-bass: bass
+# Host / WebAssembly build of the bass engine (same source, C twins for the
+# AVR asm; see host/). `wasm` needs clang + wasm-ld.
+host:
+	$(MAKE) -C host native
+wasm:
+	$(MAKE) -C host wasm
+
+# Asm routines vs their C twins, and the whole firmware vs the host build.
+bass-twins: sim
+	bash host/test/twins.sh
+bass-bitexact: bass sim host
+	for s in saw1 tail t_saw3_rfx t_wt3x_rfx_hi t_morph3_top t_sync_r_top t_mod_wt wtchk_2_64_48; do bash host/bitexact.sh sim/scenarios/bass/$$s.txt || exit 1; done
+
+# Real-time browser page for the bass firmware (engine = bass_engine.wasm).
+web-bass: bass wasm
 	cp dist/shruthi1_bass.hex web/fw_bass.hex
 	cd web && python3 assemble_bass.py
 

@@ -79,6 +79,19 @@ What changed:
 
 **Emulator** (`web/shruthi-core.js` `fastTimers`): avr8js spent half its time scheduling a clock event per CPU cycle per timer (prescaler 1). The bass page raises the two interrupts the firmware uses itself: ~2× faster (54% → 109% of real time on a 2.1 GHz Xeon; identical LCD, CVs and audio level). Audio now streams through one ring buffer and a ScriptProcessor that resamples and filters per sample (TPT state-variable filter for the Polivoks), instead of one scheduled buffer per 10 ms chunk, which caused the stutter. "Render a riff" renders 6 s offline for slow browsers.
 
+## Stage 3.1: real-time browser build, reverb input fix
+
+**Real-time page.** The avr8js emulator could not run the chip reliably in real time, so the page now runs the firmware's own C++ instead of emulating the CPU:
+- `host/` builds `firmware/bass` (engine, editor, wavetables, MIDI handler) plus the reused YAM oscillators/envelopes for the host (`make host`, g++) and for WebAssembly (`make wasm`, clang + wasm-ld, freestanding, 69 KB, no imports). `bass_host.cc` replaces `main.cc`/`panel.cc` with a small C API (render block, CVs, MIDI byte, switch, pot, encoder, click, LCD text, LEDs).
+- Every hand-written AVR asm routine has a C twin under `#ifdef __AVR__ … #else` (MixFour, RenderSub, SatAddOut, VcaGroup, WetGroup, Reverb::Tick, RenderWavetable); `avrlib/op.h` uses its C helpers off-AVR. The AVR build's audio is unchanged.
+- The page (`web/bass.src.html` + `web/bass-voice.js`) runs the wasm in an AudioWorklet on the audio thread, with resampling and the Polivoks/VCA stand-in; ScriptProcessor fallback on the page thread. About 700× faster than real time in Node, so there is no buffering and nothing to stutter.
+
+**Verification.**
+- `make bass-twins` (`host/test/twins.sh`): each asm routine and its C twin, built from the same test source for the AVR (run in simavr) and the host, must give identical bytes.
+- `make bass-bitexact` (`host/bitexact.sh`): `fw_driver` traces every `Engine::ProcessBlock` and every MIDI byte the firmware consumed; the host build replays that schedule; the 8-bit output must match the AVR's sample for sample, and the wasm build must match the native one. All scenarios match block for block (scenarios that fire NRPN bursts underrun briefly in the sim during the burst; the blocks are identical, only played later).
+
+**Bug found by the twin test (fixed).** In `VcaGroup` (reverb input: digital VCA + group average), gcc put the asm's `zero` input and the running sum `sl` in the same register (both started at 0), so `adc sh, zero` added the running sum. The reverb has been fed a distorted average since stage 2. Fix: zero/sl/sh are outputs cleared inside the asm (+3 cycles per group). Tails still decay to exact zero (~2.2 s on `tail.txt`).
+
 ## Patch (76 bytes, v2, NRPN number = byte offset)
 
 | Offsets | Fields |
@@ -195,6 +208,7 @@ Upgrade path:
 
 1. ✓ Skeleton: engine, mixer, reverb, editor, panel; measured in the simulator.
 2. ✓ CPU pass (ISR, output path, sub, shaper table, naive low notes) and the band-limited wavetable oscillator plus the table generator; browser emulator page.
-3. Voice polish: snappier envelopes (higher control rate), smoothing for the digital VCA steps, µ-law reverb, 2 KB reverb.
-4. UI: patch storage and browser, names, soft-takeover, `!` indicator, MIDI CC map.
-5. Patch bank of aggressive basses plus wavetable leads and textures, voiced in the emulator and then finished on hardware.
+3. ✓ Modulation matrix, LFOs, bigger/darker reverb. 3.1 ✓ real-time browser build (wasm) and twin/bit-exact tests.
+4. Voice polish: snappier envelopes (higher control rate), smoothing for the digital VCA steps, µ-law reverb, 2 KB reverb.
+5. UI: patch storage and browser, names, soft-takeover, `!` indicator, MIDI CC map.
+6. Patch bank of aggressive basses plus wavetable leads and textures, voiced in the emulator and then finished on hardware.
