@@ -1,0 +1,10 @@
+import fs from 'fs';
+const src = fs.readFileSync('avr8js.iife.js','utf8') + '\n' + fs.readFileSync('shruthi-core.js','utf8').replace(/^export /gm,'') + '\nglobalThis.__x={Shruthi,parseHex,avr8js};';
+(0, eval)(src);
+const { Shruthi, parseHex, avr8js } = globalThis.__x;
+const s = new Shruthi(avr8js, parseHex(fs.readFileSync('fw_bass.hex','utf8')), { fastTimers: !process.env.SLOW });
+s.capture = true;
+s.run(20e6 * 0.5);
+s.midi([0x90, 36, 100]);
+const t0 = performance.now(); s.run(20e6 * 2); const dt = (performance.now() - t0) / 1000;
+console.log('emulated 2.0 s in', dt.toFixed(2), 's wall =', (200 / dt).toFixed(0) + '% of real time');

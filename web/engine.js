@@ -34,7 +34,7 @@ function createLiveEngine(post) {
   function handle(m) {
     try {
       if (m.type === 'boot') {
-        synth = new Shruthi(avr8js, parseHex(m.hex));
+        synth = new Shruthi(avr8js, parseHex(m.hex), { fastTimers: !!m.fastTimers });
         synth.capture = true; running = true; simAhead = 0; lastWall = performance.now();
         lastLeds = -1; lastKey = ''; lastFilter = -1;
         loop();
@@ -48,6 +48,24 @@ function createLiveEngine(post) {
       else if (m.type === 'pause') running = false;
       else if (m.type === 'resume') { if (!running) { running = true; lastWall = performance.now(); simAhead = 0; loop(); } }
       else if (m.type === 'getPatch') post({ type: 'patch', bytes: synth.cpu.data.slice(m.addr, m.addr + m.length) });
+      else if (m.type === 'render') {
+        // Offline render: run as fast as possible through a list of
+        // [seconds, midi bytes] events, then hand back the whole capture.
+        const wasRunning = running; running = false;
+        synth.audio.length = 0; synth.controls.length = 0;
+        const start = synth.cpu.cycles;
+        for (const [at, bytes] of m.events) {
+          const target = start + Math.round(at * F_CPU);
+          if (target > synth.cpu.cycles) synth.run(target - synth.cpu.cycles);
+          synth.midi(bytes);
+        }
+        const end = start + Math.round(m.seconds * F_CPU);
+        if (end > synth.cpu.cycles) synth.run(end - synth.cpu.cycles);
+        const a = Uint8Array.from(synth.audio); synth.audio.length = 0;
+        const c = Uint8Array.from(synth.controls); synth.controls.length = 0;
+        post({ type: 'rendered', samples: a, controls: c }, [a.buffer, c.buffer]);
+        if (wasRunning) { running = true; lastWall = performance.now(); simAhead = 0; loop(); }
+      }
     } catch (err) {
       post({ type: 'error', message: String((err && err.message) || err) });
     }

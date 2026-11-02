@@ -94,6 +94,8 @@ button { font: inherit; cursor: pointer; }
 .kbd { display: grid; gap: 8px; }
 .kbdhead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; font-family: var(--font-display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); }
 .kbdhead button { font-family: var(--font-data); font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #000; background: var(--panel-2); color: var(--panel-ink); }
+.kbdhead .wheel { display: flex; align-items: center; gap: 6px; }
+.kbdhead .wheel input { width: 90px; accent-color: var(--key-on); }
 .kbdhead kbd { font-family: var(--font-data); font-size: 11px; border: 1px solid #3a4448; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--panel-ink); background: var(--panel-2); }
 .keys { position: relative; height: 96px; display: flex; touch-action: none; user-select: none; }
 .key { flex: 1 1 0; min-width: 0; border: 1px solid #000; border-radius: 0 0 5px 5px; background: #e9ecec; display: flex; align-items: end; justify-content: center; padding-bottom: 4px; font-family: var(--font-data); font-size: 10px; color: #6c767a; }
@@ -127,6 +129,10 @@ td code { white-space: nowrap; }
 .meter .v { font-family: var(--font-data); font-size: 20px; font-variant-numeric: tabular-nums; }
 .note { font-size: 13px; color: var(--muted); }
 .err { color: var(--warn); font-size: 14px; }
+.warn { color: var(--warn); }
+.row-render { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -134,11 +140,11 @@ td code { white-space: nowrap; }
   <header class="top">
     <div>
       <h1>Shruthi <em>BASS</em></h1>
-      <p class="lede">The new bass firmware for your Shruthi-1 with the Polivoks board, running on an emulated ATmega644p at 20&nbsp;MHz: three oscillators, band-limited wavetables, fold and drive, and the 8-bit reverb.</p>
+      <p class="lede">The new bass firmware for your Shruthi-1 with the Polivoks board, running on an emulated ATmega644p at 20&nbsp;MHz: three oscillators, band-limited wavetables, a Shruthi-style modulation matrix, fold and drive, and a dark 8-bit reverb.</p>
     </div>
     <div class="chips">
       <span class="chip" id="chip-fw">Loading firmware…</span>
-      <span class="chip" id="chip-speed">Emulator —</span>
+      <span class="chip" id="chip-speed" title="Emulated time per second of real time. Below 100% the live sound has gaps; use Render a riff.">Speed —</span>
       <span class="chip" id="chip-audio">Audio off</span>
       <button class="btn" id="btn-sound" type="button">Sound on</button>
     </div>
@@ -146,7 +152,7 @@ td code { white-space: nowrap; }
 
   <div class="grid">
     <section class="panel" aria-label="Shruthi front panel">
-      <div class="brand"><b>Shruthi-1 <i>bass</i></b><span>stage 2 build · Polivoks</span></div>
+      <div class="brand"><b>Shruthi-1 <i>bass</i></b><span>stage 3 build · Polivoks</span></div>
       <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
 
       <div class="switches" id="switches"></div>
@@ -167,6 +173,7 @@ td code { white-space: nowrap; }
       <div class="kbd">
         <div class="kbdhead">
           <span>Keys <kbd>A</kbd>–<kbd>K</kbd>, sharps <kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd>, octave <kbd>Z</kbd> <kbd>X</kbd></span>
+          <span class="wheel"><label for="wheel">wheel</label><input type="range" id="wheel" min="0" max="127" value="0"></span>
           <span><button type="button" id="oct-dn">oct −</button> <output id="oct">C1</output> <button type="button" id="oct-up">oct +</button></span>
         </div>
         <div class="keys" id="keys"></div>
@@ -178,6 +185,11 @@ td code { white-space: nowrap; }
         <h2>Patches</h2>
         <p class="muted">Each one is sent to the firmware over MIDI (NRPN), as an editor would. Press Sound on, pick a patch, then play. Everything after that is the real firmware: change it from the panel.</p>
         <div class="presets" id="presets"></div>
+        <div class="row-render">
+          <button class="btn ghost" id="btn-render" type="button">Render a riff</button>
+          <span class="note" id="render-status">Plays a bass line on the current patch, rendered offline, so it never stutters.</span>
+        </div>
+        <p class="note warn" id="slow-note" hidden>Your browser is emulating the chip slower than real time, so live playing will have gaps. Render a riff to hear patches cleanly.</p>
         <p class="err" id="err" hidden></p>
       </section>
 
@@ -190,13 +202,14 @@ td code { white-space: nowrap; }
             <tbody>
               <tr><td class="btnname">osc</td><td>osc 1 · osc 2 · osc 3</td><td><code>shp prm rng det</code></td></tr>
               <tr><td class="btnname">mix</td><td>mix · dirt</td><td><code>os1 os2 os3 sub</code> · <code>noi drv fld sbw</code></td></tr>
-              <tr><td class="btnname">filter</td><td>filter · filt 2</td><td><code>cut res env trk</code> · <code>mod vcf lfo vca</code></td></tr>
+              <tr><td class="btnname">filter</td><td>filter · filt 2</td><td><code>cut res env trk</code> · <code>mod cut res drv</code></td></tr>
               <tr><td class="btnname">env</td><td>amp env · flt env · pitch</td><td><code>atk dec sus rel</code> · <code>pen pdc gld lgt</code></td></tr>
-              <tr><td class="btnname">lfo</td><td>lfo · veloc</td><td><code>rat shp pit prm</code> · <code>vcf vdr vca lcf</code></td></tr>
+              <tr><td class="btnname">mod</td><td>lfos · matrix</td><td><code>rt1 sh1 rt2 sh2</code> · <code>src dst amt slt</code></td></tr>
               <tr><td class="btnname">fx</td><td>reverb · dirt 2 · patch</td><td><code>mix dcy dmp drv</code> · …</td></tr>
             </tbody>
           </table>
         </div>
+        <p class="note">Matrix page: knob 4 (<code>slt</code>) picks one of 8 slots; knobs 1–3 set its source, destination and amount. Sources: <code>lf1 lf2</code> (LFOs), <code>enf ena</code> (filter and amp envelopes), <code>vel not whl aft bnd</code> (velocity, note, mod wheel, aftertouch, bend), <code>rnd</code> (per note), <code>noi</code>, <code>ofs</code> (constant). Destinations: pitch (<code>pit</code> all, <code>pt1</code>–<code>pt3</code>), oscillator parameter / wavetable scan (<code>prm</code> all, <code>pr1</code>–<code>pr3</code>), levels (<code>lv1</code>–<code>lv3 sub noi</code>), <code>cut res drv fld vca</code>, LFO rates <code>lr1 lr2</code> and reverb send <code>rvb</code>. On <code>vca</code> the amount is a depth, as on the original Shruthi: velocity → vca is velocity sensitivity.</p>
         <p class="note">Shapes on <code>shp</code>: saw, sqr, tri, csaw, mrph, ssaw, ssqr (sync), sfld, 3saw, fm, czrs, vosm, then six wavetables: <code>wanl</code> analog, <code>whrm</code> harmonic, <code>wvoc</code> vocal, <code>wmtl</code> metal, <code>wfld</code> fold, <code>wdig</code> digital. On a wavetable, <code>prm</code> scans its 16 frames.</p>
       </section>
 
@@ -204,11 +217,12 @@ td code { white-space: nowrap; }
         <h2>CPU budget</h2>
         <p class="muted">Worst 40-sample block in the simulator, out of 20,480 cycles available. Measured on the exact firmware running here.</p>
         <div class="meters">
-          <div class="meter"><span class="k">3 saws + sub</span><span class="v">11.4k</span></div>
-          <div class="meter"><span class="k">3 wavetables + sub + fx + reverb</span><span class="v">18.3k</span></div>
-          <div class="meter"><span class="k">sync + 2 saws + reverb, C6</span><span class="v">20.3k</span></div>
+          <div class="meter"><span class="k">3 saws + sub</span><span class="v">12.4k</span></div>
+          <div class="meter"><span class="k">3 wavetables + fx + reverb</span><span class="v">18.1k</span></div>
+          <div class="meter"><span class="k">same + 8 busy matrix slots</span><span class="v">21.2k peak</span></div>
         </div>
-        <p class="note">The browser stands in for the analog side: a 2-pole low-pass or band-pass for the Polivoks and a VCA, driven by the firmware's own cutoff, resonance and VCA voltages. On hardware the filter will sound rougher and louder. If the emulator chip reads under 100%, your browser can't keep up and the sound will stutter.</p>
+        <p class="note">The 21.2k figure is a single worst block; averaged over the audio buffer it stays under budget, so it plays without dropouts. One combination still overloads: hard sync above C4 with noise, fold and drive all modulated, reverb and all 8 slots busy at once (the LCD shows <b>!</b>).</p>
+        <p class="note">The browser stands in for the analog side: a 2-pole low-pass or band-pass for the Polivoks and a VCA, driven by the firmware's own cutoff, resonance and VCA voltages. On hardware the filter will sound rougher and louder. If the speed chip reads under 100%, your browser can't run the chip in real time and live playing will have gaps; Render a riff still plays cleanly.</p>
       </section>
     </div>
   </div>
@@ -224,7 +238,7 @@ const errBox = $('err');
 const showError = (msg) => { errBox.textContent = msg; errBox.hidden = false; };
 
 const hex = document.getElementById('fw').textContent;
-$('chip-fw').textContent = 'BASS stage 2 loaded';
+$('chip-fw').textContent = 'BASS stage 3 loaded';
 $('chip-fw').classList.add('ok');
 
 // Start the emulator in a Web Worker built from the inline engine script; if
@@ -281,7 +295,7 @@ function drawLcd() {
 
 /* ---------- Switches & LEDs ---------- */
 // Bass firmware: switch i (mask 0x20 >> i) opens page group i and lights LED i.
-const GROUPS = ['osc', 'mix', 'filter', 'env', 'lfo', 'fx'];
+const GROUPS = ['osc', 'mix', 'filter', 'env', 'mod', 'fx'];
 let swByte = 0xff;
 const ledEls = [];
 GROUPS.forEach((label, i) => {
@@ -392,6 +406,8 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (k in KEYMAP) noteOff(12 * octave + KEYMAP[k]); });
 
+$('wheel').addEventListener('input', (e) => live?.postMessage({ type: 'midi', bytes: [0xb0, 1, +e.target.value] }));
+
 /* ---------- Patches over NRPN (byte offset = NRPN number) ---------- */
 function nrpn(offset, value) {
   const v = value & 0xff, msg = [0xb0, 99, 0, 0xb0, 98, offset];
@@ -399,16 +415,21 @@ function nrpn(offset, value) {
   msg.push(0xb0, 38, v & 0x7f);
   return msg;
 }
-// Patch layout (firmware/bass/patch.h). Shapes: 1 saw, 2 sqr, 3 tri, 4 csaw,
-// 5 mrph, 6 ssaw, 7 ssqr, 8 sfld, 9 3saw, 10 fm, 11 czrs, 12 vosm,
+// Patch layout v2 (firmware/bass/patch.h). Shapes: 1 saw, 2 sqr, 3 tri,
+// 4 csaw, 5 mrph, 6 ssaw, 7 ssqr, 8 sfld, 9 3saw, 10 fm, 11 czrs, 12 vosm,
 // 13 wanl, 14 whrm, 15 wvoc, 16 wmtl, 17 wfld, 18 wdig.
+// Matrix sources: 0 lfo1, 1 lfo2, 2 envf, 3 enva, 4 velo, 5 note, 6 whl,
+// 7 aft, 8 bend, 9 rand, 10 nois, 11 ofs. Destinations: 0 off, 1 pit,
+// 2-4 pit1-3, 5 prm, 6-8 prm1-3, 9-11 lvl1-3, 12 sub, 13 noi, 14 cut,
+// 15 res, 16 drv, 17 fld, 18 vca, 19 l1rt, 20 l2rt, 21 rvb.
+// LFO shapes: 0 tri, 1 sin, 2 sqr, 3 saw down, 4 saw up, 5 s&h.
 const INIT = {
   osc: [[1, 0, 0, 0, 100], [2, 64, -12, 3, 70], [0, 0, 0, 0, 0]],
   sub: 60, subShape: 0, noise: 0, drive: 0, fold: 0,
   cutoff: 40, res: 20, fenv: 30, track: 64, mode: 0,
   amp: [0, 50, 100, 20], flt: [0, 45, 20, 30], pitchEnv: 0, pitchDecay: 60, glide: 0, legato: 1,
-  lfoRate: 60, lfoShape: 0, lfoPitch: 0, lfoParam: 0, lfoCut: 0,
-  velCut: 20, velDrive: 0, velAmp: 40, rvb: 0, rvbDecay: 80, rvbDamp: 90, name: 'init',
+  lfo: [[60, 0], [30, 1]], rvb: 0, rvbDecay: 80, rvbDamp: 90,
+  mod: [[4, 14, 20], [4, 18, 16]], name: 'init',
 };
 function patchBytes(o) {
   const p = { ...INIT, ...o };
@@ -416,21 +437,21 @@ function patchBytes(o) {
   for (const [shape, param, range, det, level] of p.osc) b.push(shape, param, range, det, level);
   b.push(p.sub, p.subShape, p.noise, p.drive, p.fold, p.cutoff, p.res, p.fenv, p.track, p.mode,
     ...p.amp, ...p.flt, p.pitchEnv, p.pitchDecay, p.glide, p.legato,
-    p.lfoRate, p.lfoShape, p.lfoPitch, p.lfoParam, p.lfoCut, p.velCut, p.velDrive, p.velAmp,
-    p.rvb, p.rvbDecay, p.rvbDamp);
+    ...p.lfo[0], ...p.lfo[1], p.rvb, p.rvbDecay, p.rvbDamp);
+  for (let i = 0; i < 8; i++) b.push(...(p.mod[i] || [0, 0, 0]));
   const name = (p.name + '        ').slice(0, 8);
   for (const ch of name) b.push(ch.charCodeAt(0));
   return b;
 }
 const PRESETS = [
-  { name: 'Sub weight', d: 'saw + square sub, round', p: { osc: [[1, 0, 0, 0, 80], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], sub: 110, cutoff: 30, res: 8, fenv: 20, amp: [0, 40, 110, 12], flt: [0, 40, 30, 20], name: 'subweigh' } },
-  { name: 'Reese', d: '3 detuned saws, slow filter', p: { osc: [[1, 0, 0, -9, 90], [1, 0, 0, 10, 90], [1, 0, -12, 3, 70]], sub: 0, cutoff: 48, res: 22, fenv: 10, drive: 18, lfoRate: 18, lfoCut: 12, amp: [2, 60, 115, 20], name: 'reese' } },
-  { name: 'Acid', d: 'pulse into resonant Polivoks, glide', p: { osc: [[2, 20, 0, 0, 120], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], sub: 0, cutoff: 22, res: 108, fenv: 58, track: 40, flt: [0, 36, 0, 25], amp: [0, 60, 90, 12], glide: 70, legato: 1, drive: 40, velCut: 45, name: 'acid' } },
-  { name: 'Punch', d: 'pitch-envelope kick bass', p: { osc: [[1, 0, 0, 0, 100], [3, 0, 0, 0, 60], [0, 0, 0, 0, 0]], sub: 90, pitchEnv: 30, pitchDecay: 30, cutoff: 50, res: 10, fenv: 35, flt: [0, 30, 10, 20], amp: [0, 35, 70, 15], drive: 55, fold: 12, name: 'punch' } },
-  { name: 'Fold growl', d: 'LFO scans the fold table', p: { osc: [[17, 40, 0, 0, 110], [1, 0, -12, 4, 60], [0, 0, 0, 0, 0]], sub: 50, cutoff: 70, res: 30, fenv: 15, lfoRate: 50, lfoParam: 45, drive: 35, amp: [0, 60, 110, 20], name: 'growl' } },
-  { name: 'Vocal pad', d: 'formant scan, wide reverb', p: { osc: [[15, 10, 12, -4, 90], [15, 30, 12, 5, 80], [14, 60, 0, 0, 50]], sub: 0, cutoff: 85, res: 15, fenv: 0, lfoRate: 22, lfoParam: 50, amp: [55, 60, 120, 75], rvb: 75, rvbDecay: 112, rvbDamp: 55, velAmp: 10, name: 'vox pad' } },
-  { name: 'Metal pluck', d: 'FM metal table + reverb', p: { osc: [[16, 70, 12, 0, 110], [16, 20, 0, 6, 60], [0, 0, 0, 0, 0]], sub: 30, cutoff: 75, res: 25, fenv: 30, flt: [0, 40, 0, 40], amp: [0, 45, 0, 50], rvb: 60, rvbDecay: 100, rvbDamp: 70, velCut: 40, name: 'metal' } },
-  { name: 'PPG keys', d: 'digital + analog tables', p: { osc: [[18, 44, 12, 0, 100], [13, 70, 0, 5, 70], [0, 0, 0, 0, 0]], sub: 0, cutoff: 90, res: 18, fenv: 20, flt: [0, 50, 40, 40], amp: [0, 70, 60, 55], lfoRate: 70, lfoParam: 12, rvb: 45, rvbDecay: 90, rvbDamp: 80, name: 'ppg keys' } },
+  { name: 'Sub weight', d: 'saw + square sub, round', p: { osc: [[1, 0, 0, 0, 80], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], sub: 110, cutoff: 30, res: 8, fenv: 20, amp: [0, 40, 110, 12], flt: [0, 40, 30, 20], mod: [[4, 14, 15], [4, 18, 20], [6, 14, 30]], name: 'subweigh' } },
+  { name: 'Reese', d: '3 detuned saws, LFO on filter', p: { osc: [[1, 0, 0, -9, 90], [1, 0, 0, 10, 90], [1, 0, -12, 3, 70]], sub: 0, cutoff: 48, res: 22, fenv: 10, drive: 18, amp: [2, 60, 115, 20], lfo: [[18, 0], [8, 1]], mod: [[0, 14, 12], [1, 3, 2], [4, 18, 12], [6, 16, 40]], name: 'reese' } },
+  { name: 'Acid', d: 'pulse into resonant Polivoks, glide', p: { osc: [[2, 20, 0, 0, 120], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], sub: 0, cutoff: 22, res: 108, fenv: 58, track: 40, flt: [0, 36, 0, 25], amp: [0, 60, 90, 12], glide: 70, legato: 1, drive: 40, mod: [[4, 14, 45], [4, 16, 30], [6, 15, -30]], name: 'acid' } },
+  { name: 'Punch', d: 'pitch envelope, env-swept fold', p: { osc: [[1, 0, 0, 0, 100], [3, 0, 0, 0, 60], [0, 0, 0, 0, 0]], sub: 90, pitchEnv: 30, pitchDecay: 30, cutoff: 50, res: 10, fenv: 35, flt: [0, 30, 10, 20], amp: [0, 35, 70, 15], drive: 55, fold: 5, mod: [[4, 18, 30], [2, 17, 25]], name: 'punch' } },
+  { name: 'Fold growl', d: 'LFO scans the fold table, wheel folds', p: { osc: [[17, 40, 0, 0, 110], [1, 0, -12, 4, 60], [0, 0, 0, 0, 0]], sub: 50, cutoff: 70, res: 30, fenv: 15, drive: 35, amp: [0, 60, 110, 20], lfo: [[50, 0], [20, 1]], mod: [[0, 6, 45], [1, 14, 15], [6, 17, 40], [4, 18, 16]], name: 'growl' } },
+  { name: 'Vocal pad', d: 'formant scan, big dark reverb', p: { osc: [[15, 10, 12, -4, 90], [15, 30, 12, 5, 80], [14, 60, 0, 0, 50]], sub: 0, cutoff: 85, res: 15, fenv: 0, amp: [55, 60, 120, 75], lfo: [[22, 0], [9, 1]], rvb: 80, rvbDecay: 118, rvbDamp: 70, mod: [[0, 5, 50], [1, 1, 1], [7, 14, 30], [4, 18, 8]], name: 'vox pad' } },
+  { name: 'Metal pluck', d: 'envelope scans the metal table', p: { osc: [[16, 20, 12, 0, 110], [16, 20, 0, 6, 60], [0, 0, 0, 0, 0]], sub: 30, cutoff: 75, res: 25, fenv: 30, flt: [0, 40, 0, 40], amp: [0, 45, 0, 50], rvb: 65, rvbDecay: 108, rvbDamp: 75, mod: [[2, 6, 40], [4, 14, 40], [4, 18, 20]], name: 'metal' } },
+  { name: 'PPG keys', d: 'digital + analog tables, S&H scan', p: { osc: [[18, 44, 12, 0, 100], [13, 70, 0, 5, 70], [0, 0, 0, 0, 0]], sub: 0, cutoff: 90, res: 18, fenv: 20, flt: [0, 50, 40, 40], amp: [0, 70, 60, 55], lfo: [[70, 5], [30, 1]], rvb: 50, rvbDecay: 100, rvbDamp: 80, mod: [[0, 6, 12], [2, 7, 30], [4, 18, 16]], name: 'ppg keys' } },
   { name: 'Init', d: 'saw + square + sub', p: {} },
 ];
 for (const pr of PRESETS) {
@@ -445,34 +466,43 @@ for (const pr of PRESETS) {
   $('presets').append(b);
 }
 
-/* ---------- Live audio: oscillator signal -> Polivoks stand-in -> VCA ---------- */
-const LIVE_RATE = 39216;   // integer rate: some browsers refuse fractional ones
+/* ---------- Audio: one continuous stream -> Polivoks stand-in -> VCA ---------- */
+// The emulator hands over chunks of 8-bit samples (39.2 kHz) plus the
+// firmware's cutoff / resonance / VCA control voltages. They go into one ring
+// buffer that a single audio callback resamples and filters per sample, so
+// chunk timing jitter never reaches the output. If the emulator falls
+// behind, the stream pauses and rebuffers once instead of chopping.
+const LIVE_RATE = 39216;
+const RING = 1 << 19;                 // 13 s of input
 let audio = null, filterLp = true;
 function setAudioStatus(text, cls) { const c = $('chip-audio'); c.textContent = text; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
 class LiveAudio {
   constructor() {
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = this.ctx = new AC();
-    this.dc = ctx.createBiquadFilter(); this.dc.type = 'highpass'; this.dc.frequency.value = 12;
-    this.lp = ctx.createBiquadFilter(); this.lp.type = filterLp ? 'lowpass' : 'bandpass'; this.lp.frequency.value = 2000; this.lp.Q.value = 0.7;
-    this.vca = ctx.createGain(); this.vca.gain.value = 0;
-    this.master = ctx.createGain(); this.master.gain.value = 0.4;
-    this.meter = ctx.createAnalyser(); this.meter.fftSize = 1024;
-    this.dc.connect(this.lp).connect(this.vca).connect(this.master).connect(ctx.destination);
-    this.master.connect(this.meter);
-    this.next = 0; this.on = true; this.chunks = 0; this.failed = false;
-    const buf = new Float32Array(1024);
+    this.step = LIVE_RATE / ctx.sampleRate;
+    this.buf = new Float32Array(RING);
+    this.cut = new Uint8Array(RING); this.res = new Uint8Array(RING); this.amp = new Uint8Array(RING);
+    this.w = 0; this.r = 0; this.playing = false; this.rendered = 0;
+    this.target = Math.round(0.12 * LIVE_RATE);
+    this.maxLag = Math.round(0.4 * LIVE_RATE);
+    this.ic1 = 0; this.ic2 = 0; this.dcx = 0; this.dcy = 0; this.vs = 0;
+    this.a1 = 1; this.a2 = 0; this.a3 = 0; this.k = 1.4; this.lpMode = filterLp;
+    this.chunks = 0; this.underruns = 0; this.on = true; this.failed = false; this.peak = 0;
+    this.node = ctx.createScriptProcessor(1024, 0, 1);
+    this.node.onaudioprocess = (e) => this.render(e.outputBuffer.getChannelData(0));
+    this.node.connect(ctx.destination);
     this.meterTimer = setInterval(() => {
       if (!this.on || this.failed) return;
-      this.meter.getFloatTimeDomainData(buf);
-      let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v));
+      const p = this.peak; this.peak = 0;
       if (ctx.state !== 'running') setAudioStatus('Audio blocked: click Sound on again', 'bad');
       else if (!this.chunks) setAudioStatus('Audio on: waiting for the emulator', '');
+      else if (!this.playing) setAudioStatus('Audio: buffering', '');
       else if (p < 0.003) setAudioStatus('Audio on: play a key', '');
       else setAudioStatus('Audio ' + (20 * Math.log10(p)).toFixed(0) + ' dB', 'ok');
     }, 250);
   }
-  setMode(lp) { this.lp.type = lp ? 'lowpass' : 'bandpass'; }
+  setMode(lp) { this.lpMode = lp; }
   beep() {
     const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = 660; g.gain.setValueAtTime(0.0001, ctx.currentTime);
@@ -480,43 +510,104 @@ class LiveAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
     o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.2);
   }
-  push(samples, controls) {
+  // Append samples; the n/3 control points are spread evenly over them.
+  push(samples, controls, fromRender) {
     if (!this.on || this.failed) return;
-    try {
-      const ctx = this.ctx, n = samples.length; if (!n) return;
-      const buf = ctx.createBuffer(1, n, LIVE_RATE), d = buf.getChannelData(0);
-      for (let i = 0; i < n; i++) d[i] = (samples[i] - 128) / 128;
-      let t = this.next;
-      if (t < ctx.currentTime + 0.03) t = ctx.currentTime + 0.15;
-      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(this.dc); src.start(t);
-      const dur = n / LIVE_RATE, nc = controls.length / 3;
-      for (let j = 0; j < nc; j++) {
-        const at = t + (j / nc) * dur;
-        const cutHz = Math.min(19000, 16 * Math.pow(2, controls[3 * j] / 24.5));
-        this.lp.frequency.setTargetAtTime(cutHz, at, 0.0015);
-        this.lp.Q.setTargetAtTime(0.7 + controls[3 * j + 1] / 255 * 14, at, 0.002);
-        this.vca.gain.setTargetAtTime(controls[3 * j + 2] / 255, at, 0.0012);
-      }
-      this.next = t + dur;
-      this.chunks++;
-    } catch (err) {
-      this.failed = true;
-      setAudioStatus('Audio error', 'bad');
-      showError('Live audio failed: ' + (err && err.message || err));
+    if (this.rendered > this.r && !fromRender) return;   // a render is playing
+    const n = samples.length, nc = controls.length / 3;
+    const M = RING - 1;
+    for (let i = 0; i < n; i++) {
+      const j = Math.min(nc - 1, Math.floor(i * nc / n)) * 3;
+      const at = (this.w + i) & M;
+      this.buf[at] = (samples[i] - 128) / 128;
+      if (nc) { this.cut[at] = controls[j]; this.res[at] = controls[j + 1]; this.amp[at] = controls[j + 2]; }
     }
+    this.w += n;
+    this.chunks++;
+    // Emulator ahead of the audio clock (rare): drop the backlog, keep the tail.
+    if (!fromRender && this.w - this.r > this.maxLag) this.r = this.w - this.target;
+  }
+  playRender(samples, controls) {
+    this.r = this.w; this.playing = false;
+    this.push(samples, controls, true);
+    this.rendered = this.w;
+    this.playing = true;
+  }
+  coeffs(cutByte, resByte) {
+    const fc = Math.min(18000, 16 * Math.pow(2, cutByte / 24.5));
+    const g = Math.tan(Math.PI * fc / this.ctx.sampleRate);
+    const k = 2 - (resByte / 255) * 1.92;          // damping: 2 (flat) .. 0.08 (screaming)
+    this.k = k;
+    this.a1 = 1 / (1 + g * (g + k)); this.a2 = g * this.a1; this.a3 = g * this.a2;
+  }
+  render(out) {
+    const n = out.length, M = RING - 1;
+    if (!this.on || this.failed) { out.fill(0); return; }
+    if (!this.playing) {
+      if (this.w - this.r >= this.target) this.playing = true;
+      else { out.fill(0); return; }
+    }
+    let { r, ic1, ic2, dcx, dcy, vs } = this;
+    const step = this.step;
+    let peak = this.peak;
+    for (let i = 0; i < n; i++) {
+      if (this.w - r < 2) {           // starved: stop and rebuffer
+        this.playing = false; this.underruns++;
+        for (; i < n; i++) out[i] = 0;
+        break;
+      }
+      const idx = Math.floor(r), frac = r - idx, a = idx & M;
+      const x = this.buf[a] + (this.buf[(idx + 1) & M] - this.buf[a]) * frac;
+      if ((i & 15) === 0) this.coeffs(this.cut[a], this.res[a]);
+      // DC blocker, then a TPT state-variable filter (2-pole, like the
+      // Polivoks) with soft saturation in the band-pass state for grit.
+      dcy = x - dcx + 0.9995 * dcy; dcx = x;
+      const v3 = dcy - ic2;
+      const v1 = this.a1 * ic1 + this.a2 * v3;
+      const v2 = ic2 + this.a2 * ic1 + this.a3 * v3;
+      ic1 = 2 * v1 - ic1; ic1 = ic1 / (1 + 0.15 * Math.abs(ic1));
+      ic2 = 2 * v2 - ic2;
+      vs += (this.amp[a] / 255 - vs) * 0.01;
+      // Soft limiter: a screaming resonance should not hard-clip the output.
+      const y = Math.tanh((this.lpMode ? v2 : v1 * 1.6) * vs * 0.5);
+      out[i] = y;
+      const ay = y < 0 ? -y : y; if (ay > peak) peak = ay;
+      r += step;
+    }
+    Object.assign(this, { r, ic1, ic2, dcx, dcy, vs, peak });
   }
 }
 $('btn-sound').onclick = async () => {
   try {
-    if (!audio) { audio = new LiveAudio(); await audio.ctx.resume(); audio.beep(); $('btn-sound').textContent = 'Sound off'; return; }
+    if (!audio) { audio = new LiveAudio(); audio.setMode(filterLp); await audio.ctx.resume(); audio.beep(); $('btn-sound').textContent = 'Sound off'; return; }
     audio.on = !audio.on;
-    if (audio.on) { audio.next = 0; await audio.ctx.resume(); audio.beep(); } else { await audio.ctx.suspend(); setAudioStatus('Audio off', ''); }
+    if (audio.on) { audio.r = audio.w; audio.playing = false; await audio.ctx.resume(); audio.beep(); } else { await audio.ctx.suspend(); setAudioStatus('Audio off', ''); }
     $('btn-sound').textContent = audio.on ? 'Sound off' : 'Sound on';
   } catch (err) { showError('Could not start audio: ' + (err && err.message || err)); }
 };
 const wake = () => { if (audio?.on && audio.ctx.state !== 'running') audio.ctx.resume(); };
 window.addEventListener('pointerdown', wake);
 window.addEventListener('keydown', wake);
+
+/* ---------- Offline render: a riff on the current patch, never stutters ---------- */
+function riffEvents() {
+  const base = 12 * octave;   // the keyboard's lowest C
+  const seq = [0, 0, 12, 0, 3, 0, 5, 7, 0, 0, 12, 10, 7, 5, 3, 2];
+  const ev = [];
+  seq.forEach((d, i) => {
+    const t = 0.05 + i * 0.2;
+    ev.push([t, [0x90, base + d, i % 4 === 0 ? 120 : 90]]);
+    ev.push([t + 0.16, [0x80, base + d, 0]]);
+  });
+  ev.push([3.3, [0x90, base, 110]], [4.3, [0x80, base, 0]]);
+  return ev;
+}
+$('btn-render').onclick = async () => {
+  if (!audio) { $('btn-sound').click(); await new Promise((r) => setTimeout(r, 200)); }
+  $('btn-render').disabled = true; $('render-status').textContent = 'Rendering…';
+  held.forEach(noteOff);
+  live.postMessage({ type: 'render', events: riffEvents(), seconds: 6 });
+};
 
 /* ---------- Live emulator ---------- */
 function onLive(m) {
@@ -526,8 +617,14 @@ function onLive(m) {
   else if (m.type === 'filter') { filterLp = !!(m.value & 4); $('flt-mode').textContent = filterLp ? 'LP' : 'BP'; audio?.setMode(filterLp); }
   else if (m.type === 'speed') {
     const c = $('chip-speed'), pct = Math.round(m.ratio * 100);
-    c.textContent = 'Emulator ' + pct + '%' + (live?.mainThread ? ' (page thread)' : '');
+    c.textContent = 'Speed ' + pct + '% of real time' + (live?.mainThread ? ' (page thread)' : '');
     c.classList.toggle('ok', pct >= 100); c.classList.toggle('bad', pct < 95);
+    $('slow-note').hidden = pct >= 95;
+  }
+  else if (m.type === 'rendered') {
+    audio?.playRender(m.samples, m.controls);
+    $('btn-render').disabled = false;
+    $('render-status').textContent = 'Playing ' + (m.samples.length / LIVE_RATE).toFixed(1) + ' s rendered offline.';
   }
   else if (m.type === 'audio') {
     audio?.push(m.samples, m.controls);
@@ -542,6 +639,7 @@ drawLcd();
 document.fonts?.ready.then(drawLcd);
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', drawLcd);
 new MutationObserver(drawLcd).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+window.__underruns = () => audio ? audio.underruns : 0;
 const live = await startEngine(onLive);
-live.postMessage({ type: 'boot', hex });
+live.postMessage({ type: 'boot', hex, fastTimers: true });
 </script>

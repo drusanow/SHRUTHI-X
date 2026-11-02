@@ -61,7 +61,10 @@ Web emulator: `cd web && npm install && python3 assemble.py` → open `shruthi-b
 12. **Bass shared-code guards:** YAM files compiled into the bass build change only under `#ifdef BASS_BUILD` (user wavetable size, naive low-note saw/PWM, sync threshold, `BASS_UNUSED` fn_table stubs, `wav_res_waves` dropped from `waveform_table`, wavequence dispatch). `make check` must keep passing.
 13. **Bass asm buffers:** `bass_audio_buf` (aligned 128), `bass_midi_buf` (aligned 32), shaper tables and reverb memory (aligned 256) rely on alignment for carry-free addressing. The audio ring is 120 bytes (3 blocks) so blocks never wrap. The ISR is naked: it may only touch r24, r25, r30, r31 and SREG.
 14. **Bass wavetables** are generated: edit `tools/bass_wavetables.py`, never `bass/wavetables.cc`. One array per table (AVR objects are limited to 32 KB).
-15. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
+15. **Bass patch v2** (76 bytes): matrix at offset 44 (`kModMatrixOffset`), 3 bytes per slot. Sim scenarios must use v2 offsets (reverb mix is 41, not 45): `sim/scenarios/bass/` was regenerated for v2.
+16. **Bass MIDI** arrives through `USART0_RX_vect` (RXCIE0 set in Init), not the sample ISR.
+17. **Emulator `fastTimers`** (bass page only): valid only while the firmware uses timers 1/2 solely for the 510-cycle overflow interrupts and PWM. If firmware starts reading TCNTx or using compare interrupts, use the exact avr8js timers.
+18. Nothing has been tested on real hardware yet. Be explicit about "sim-verified" vs "hardware-verified".
 
 ## Hardware facts (ATmega644p @ 20 MHz)
 

@@ -12,10 +12,10 @@ It has no sequencer, no arpeggiator and no other engines.
 It reuses YAM's proven hardware layer and the oscillator code. Everything else is new and lives in `firmware/bass/`. It is flashed the same way as YAM, through the same bootloader, and you can always go back to YAM.
 
 **Status:**
-- **Stages 1 and 2 are done** (simulator-verified, see "Stage 2 results"). Every tested combination of three oscillators, sub, noise, fold, drive and reverb fits the CPU budget at every pitch.
+- **Stages 1–3 are done** (simulator-verified). Stage 3 added the Shruthi-style modulation matrix, two LFOs and the bigger, darker reverb (see "Stage 3"). Patch format is now v2 (76 bytes).
 - **It has not been tested on hardware.**
 - **Browser emulator:** `web/bass.src.html` → `make web-bass` → `web/shruthi-bass.html`.
-- **Stage 3 (voice polish) is next.**
+- **Next:** stage 4 (patch storage and browser, names, soft-takeover, CC map).
 
 ## Signal flow
 
@@ -58,7 +58,28 @@ What changed:
 - **Flash**: unused YAM renderers stubbed (`BASS_UNUSED`), old wave data dropped: 37 KB → 17.5 KB before the new tables.
 - **Wavetables**: `tools/bass_wavetables.py` → `bass/wavetables.{h,cc}`: 6 tables (analog, harmonic, vocal, metal, fold, digital) × 16 frames × 128 samples (+1 guard) × 3 mips (64/21/7 harmonics, switched at notes 64 and 80) = 37 KB. Oscillator `bass/wavetable_osc.h` (asm): ~54 cycles/sample crossfading, ~32 on a frame; output verified against the generator within ~1 LSB.
 
-## Patch (56 bytes, NRPN number = byte offset)
+## Stage 3
+
+**Modulation matrix** (`patch.h` v2, `engine.cc` UpdateControl), modelled on the original Shruthi:
+- 8 slots of source → destination → amount (−63..63), edited on the **mod → matrix** page (knob 4 picks the slot).
+- Sources: LFO 1, LFO 2 (bipolar), filter env, amp env, velocity, note (bipolar, around C4), mod wheel (CC1), aftertouch, pitch bend (bipolar), random (per note), noise (bipolar, per block), constant.
+- Destinations: pitch (all / osc 1–3, full scale ±16 semitones), oscillator parameter (all / osc 1–3: wavetable scan, PWM, sync ratio…), levels (osc 1–3, sub, noise), cutoff (±full range), resonance, drive, fold, VCA, LFO 1/2 rate, reverb send.
+- VCA slots multiply, Shruthi style: the amount is a depth (velocity → VCA = velocity sensitivity, LFO → VCA = tremolo).
+- Fixed routes kept: filter env → cutoff (`env`), keytracking, pitch envelope.
+- Two LFOs: triangle, sine, square, saw down, saw up, S&H; rates modulatable.
+- Verified on the firmware: square LFO → cutoff swings the CV 0–255; velocity → VCA (depth 63) gives 252 at velocity 127, 59 at 30; wheel → pitch 1 (+63) moves 65.4 → 162 Hz (15.7 semitones); LFO 2 → wavetable scan moves the timbre.
+
+**Reverb**: tank at 1/8 rate (4.9 kHz, ~2.4 kHz band), 6 pages (1.5 kB, ~310 ms of delay memory), two delays per side with damping between them, input at full level. Tail on the test pluck: ~2.2 s to silence (was ~0.5 s), spectral centroid ~1.8 kHz (was ~4 kHz). Tails still decay to exact zero.
+
+**CPU work**: MIDI moved to the UART receive interrupt (out of the sample ISR); reverb-mode output (digital VCA + wet interpolation) in asm, ~23 cycles/sample; shaper rebuild 16 entries/block; sync goes naive above G5.
+
+**CPU (worst block / glitches, v2 scenarios, `make bass-prof`)**: 3 saws + sub 12.4k; + reverb 18.1k (C6); + noise/fold/drive 18.6k; 3 squares + reverb 20.1k; sync + 2 saws + reverb 20.3k; 3 crossfading wavetables + fx + reverb 18.1k; the same + 8 busy matrix slots (LFOs on drive, fold, scan, pitch) 21.2k peak but no glitches (the 3-block ring absorbs it). **Known overload**: hard sync above C4 + noise/fold/drive with LFOs on drive and fold + reverb + 8 busy slots averages 5–10% over; the LCD shows `!`.
+
+**Memory**: flash 56.3 KB of 64.5 KB; RAM 3.6 KB static, ≥ 337 bytes of stack headroom at the deepest point measured.
+
+**Emulator** (`web/shruthi-core.js` `fastTimers`): avr8js spent half its time scheduling a clock event per CPU cycle per timer (prescaler 1). The bass page raises the two interrupts the firmware uses itself: ~2× faster (54% → 109% of real time on a 2.1 GHz Xeon; identical LCD, CVs and audio level). Audio now streams through one ring buffer and a ScriptProcessor that resamples and filters per sample (TPT state-variable filter for the Polivoks), instead of one scheduled buffer per 10 ms chunk, which caused the stutter. "Render a riff" renders 6 s offline for slow browsers.
+
+## Patch (76 bytes, v2, NRPN number = byte offset)
 
 | Offsets | Fields |
 |---|---|
@@ -68,10 +89,10 @@ What changed:
 | 20–24 | cutoff, resonance, filter env amount (±63), keytrack, Polivoks mode (LP/BP) |
 | 25–32 | amp ADSR, filter ADSR |
 | 33–36 | pitch env (±63 → ±31 semitones, for punch), pitch decay, glide, legato |
-| 37–41 | LFO rate, shape (tri/saw/square/S&H), → pitch, → osc params (PWM / wavetable scan), → cutoff |
-| 42–44 | velocity → cutoff, velocity → drive, velocity → amp |
-| 45–47 | reverb mix (0 = off, analog VCA), decay, damping |
-| 48–55 | name |
+| 37–40 | LFO 1 rate, shape; LFO 2 rate, shape |
+| 41–43 | reverb mix (0 = off, analog VCA), decay, damping |
+| 44–67 | modulation matrix: 8 × (source, destination, amount) |
+| 68–75 | name |
 
 ## UI
 
@@ -83,7 +104,7 @@ Each of the six buttons is a page group. Pressing a button again steps through t
 | 2 | mix (3 levels + sub) · dirt (noise, drive, fold, sub shape) |
 | 3 | filter (cutoff, resonance, env, keytrack) · filt 2 (LP/BP, velocity→cutoff, LFO→cutoff, velocity→amp) |
 | 4 | amp env · filter env · pitch (pitch env, decay, glide, legato) |
-| 5 | lfo · velocity |
+| 5 | mod: lfos (rt1 sh1 rt2 sh2) · matrix (src dst amt slt) |
 | 6 | reverb (mix, decay, damping, drive) · dirt 2 · patch (performance page) |
 
 Still to do in stage 4: patch save/load in EEPROM, patch names, the patch browser, and pot soft-takeover.

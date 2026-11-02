@@ -1,24 +1,26 @@
-// Shruthi BASS firmware: small dense reverb.
+// Shruthi BASS firmware: dark, dense reverb.
 //
-// Dattorro-style "figure of eight" tank, run at 1/4 of the sample rate
-// (9.8 kHz) with 8-bit delay memory and 8-bit saturating arithmetic:
+// Dattorro-style "figure of eight" tank, run at 1/8 of the sample rate
+// (4.9 kHz: a dark, ~2.4 kHz band like classic digital reverbs) with 8-bit
+// delay memory and 8-bit saturating arithmetic. Each side has two delays with
+// damping between them, so the loop is ~130 ms per side:
 //
-//   in -> AP1 -> AP2 -+-> (+ lpR*decay) -> APL ---------> DL -> damp -> lpL
-//                     |                                                 |
-//                     +-> (+ lpL*decay) -> APR1 -> APR2 -> DR -> damp -> lpR
-//   out = (lpL + lpR) / 2
+//   in -> AP1 -> AP2 -+-> (+ R*decay) -> APL ---------> DL1 -> damp -> DL2 -> L
+//                     |                                                       |
+//                     +-> (+ L*decay) -> APR1 -> APR2 -> DR1 -> damp -> DR2 -> R
+//   out = (damped L + R) / 2
 //
-// Memory: 4 pages of 256 bytes, page-aligned, sharing one 8-bit write
-// pointer that is decremented each tick (the Clouds FxEngine trick, with the
-// wrap-around done for free by 8-bit arithmetic). A line occupies
-// [wp + base, wp + base + len] within its page, so each access is
+// Memory: 6 pages of 256 bytes (1.5 kB, ~310 ms), page-aligned, sharing one
+// 8-bit write pointer that is decremented each tick (the Clouds FxEngine
+// trick, with the wrap-around done for free by 8-bit arithmetic). A line
+// occupies [wp + base, wp + base + len] within its page, so each access is
 // mov/subi/ldi + ld/st = 5 cycles. Allpass gains are 0.5 (shifts).
-// Lengths in samples at 9.8 kHz (mutually prime):
-//   page 0: AP1 31 @0, AP2 43 @32, APL 127 @76
-//   page 1: DL 251
-//   page 2: APR1 107 @0, APR2 89 @108
-//   page 3: DR 233
-// ~180 cycles per tick (about 1.8k cycles per 40-sample block).
+// Lengths in samples at 4.9 kHz (mutually prime):
+//   page 0: AP1 37 @0, AP2 53 @38, APL 149 @92
+//   page 1: DL1 251      page 2: DL2 241
+//   page 3: APR1 113 @0, APR2 131 @114
+//   page 4: DR1 239      page 5: DR2 223
+// ~220 cycles per tick, 5 ticks per block (~1.1k cycles per block).
 
 #ifndef BASS_REVERB_H_
 #define BASS_REVERB_H_
@@ -27,7 +29,7 @@
 
 namespace bass {
 
-static const uint16_t kReverbSize = 1024;
+static const uint16_t kReverbSize = 1536;
 
 // Address of line sample (page p, offset k from the write pointer) in Z.
 #define RVB_Z(p, k) \
@@ -88,7 +90,7 @@ class Reverb {
  public:
   static void Clear() {
     for (uint16_t i = 0; i < kReverbSize; ++i) mem_[i] = 0;
-    lp_l_ = lp_r_ = 0;
+    lp_l_ = lp_r_ = fb_r_ = 0;
   }
 
   // decay: 0..255 tank feedback, damp: 0..255 low-pass coefficient
@@ -100,23 +102,23 @@ class Reverb {
 
   static int8_t Tick(int8_t input) __attribute__((noinline)) {
     uint8_t wp = write_ptr_;
-    int8_t x = input;
+    int8_t x = input;     // full level in: tails stay above the 8-bit floor longer
     int8_t lpl = lp_l_;
     int8_t lpr = lp_r_;
+    int8_t fbr = fb_r_;   // right tank output from the previous tick
     uint8_t decay = decay_;
     uint8_t damp = damp_;
     int8_t t, u, diffused;
     asm volatile(
-      RVB_HALF("%[x]")
-      RVB_ALLPASS(0, 0, 31)
-      RVB_ALLPASS(0, 32, 43)
+      RVB_ALLPASS(0, 0, 37)
+      RVB_ALLPASS(0, 38, 53)
       "mov %[dif], %[x]"              "\n\t"
-      // Left branch: diffused + lpR * decay -> APL -> DL -> damping.
-      "mulsu %[lpr], %[decay]"        "\n\t"
+      // Left: diffused + R * decay -> APL -> DL1 -> damping -> DL2.
+      "mulsu %[fbr], %[decay]"        "\n\t"
       RVB_ROUND
       RVB_SATADD("%[x]", "r1")
       "clr r1"                        "\n\t"
-      RVB_ALLPASS(0, 76, 127)
+      RVB_ALLPASS(0, 92, 149)
       RVB_Z(1, 0)
       "st Z, %[x]"                    "\n\t"
       RVB_Z(1, 251)
@@ -125,30 +127,40 @@ class Reverb {
       "mulsu %[t], %[damp]"           "\n\t"
       RVB_ROUND
       RVB_SATADD("%[lpl]", "r1")
-      // Right branch: diffused + lpL * decay -> APR1 -> APR2 -> DR -> damping.
+      "clr r1"                        "\n\t"
+      RVB_Z(2, 0)
+      "st Z, %[lpl]"                  "\n\t"
+      RVB_Z(2, 241)
+      "ld %[u], Z"                    "\n\t"   // u = left tank output
+      // Right: diffused + L * decay -> APR1 -> APR2 -> DR1 -> damping -> DR2.
       "mov %[x], %[dif]"              "\n\t"
-      "mulsu %[lpl], %[decay]"        "\n\t"
+      "mov %[t], %[u]"                "\n\t"
+      "mulsu %[t], %[decay]"          "\n\t"
       RVB_ROUND
       RVB_SATADD("%[x]", "r1")
       "clr r1"                        "\n\t"
-      RVB_ALLPASS(2, 0, 107)
-      RVB_ALLPASS(2, 108, 89)
-      RVB_Z(3, 0)
+      RVB_ALLPASS(3, 0, 113)
+      RVB_ALLPASS(3, 114, 131)
+      RVB_Z(4, 0)
       "st Z, %[x]"                    "\n\t"
-      RVB_Z(3, 233)
+      RVB_Z(4, 239)
       "ld %[t], Z"                    "\n\t"
       RVB_SATSUB("%[t]", "%[lpr]")
       "mulsu %[t], %[damp]"           "\n\t"
       RVB_ROUND
       RVB_SATADD("%[lpr]", "r1")
       "clr r1"                        "\n\t"
-      // Output.
+      RVB_Z(5, 0)
+      "st Z, %[lpr]"                  "\n\t"
+      RVB_Z(5, 223)
+      "ld %[fbr], Z"                  "\n\t"
+      // Output: damped left + delayed right, for density.
       "mov %[x], %[lpl]"              "\n\t"
       RVB_HALF("%[x]")
-      "mov %[t], %[lpr]"              "\n\t"
+      "mov %[t], %[fbr]"              "\n\t"
       RVB_HALF("%[t]")
       "add %[x], %[t]"                "\n\t"
-      : [x] "+a" (x), [lpl] "+a" (lpl), [lpr] "+a" (lpr),
+      : [x] "+a" (x), [lpl] "+a" (lpl), [lpr] "+a" (lpr), [fbr] "+a" (fbr),
         [t] "=&a" (t), [u] "=&d" (u), [dif] "=&r" (diffused)
       : [wp] "r" (wp), [decay] "a" (decay), [damp] "a" (damp),
         [mem] "i" (mem_)
@@ -156,6 +168,7 @@ class Reverb {
     );
     lp_l_ = lpl;
     lp_r_ = lpr;
+    fb_r_ = fbr;
     write_ptr_ = wp - 1;
     return x;
   }
@@ -163,7 +176,7 @@ class Reverb {
  private:
   static int8_t mem_[kReverbSize];
   static uint8_t write_ptr_;
-  static int8_t lp_l_, lp_r_;
+  static int8_t lp_l_, lp_r_, fb_r_;
   static uint8_t decay_, damp_;
 };
 

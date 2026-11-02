@@ -19,7 +19,8 @@ Decided with David: rewrite as a bass synth — **3 fully featured oscillators, 
 
 - Stage 1 ✓ (sim-verified): skeleton engine/editor/panel, asm mixer, asm reverb (177 cyc/tick, tails decay to silence), 37 KB flash, 2.2 KB RAM.
 - Stage 2 ✓ (sim-verified): asm ISR + own buffers, asm mixer with RAM shaper table (fold/drive free per sample), asm sub, naive saw/square below C3, 6 band-limited wavetables (generator + asm oscillator). All tested combinations fit (worst: sync at C6, 20.3k). Flash 55.2 KB. Emulator page `web/shruthi-bass.html`.
-- Stage 3 next: snappier envelopes, digital-VCA smoothing, µ-law reverb memory, 2 KB reverb.
+- Stage 3 ✓ (sim-verified): Shruthi-style 8-slot modulation matrix + 2 LFOs (patch v2), bigger/darker reverb (1/8 rate, 1.5 kB, ~2.2 s tails), MIDI on RX interrupt, asm reverb output. Emulator ~2x faster (fastTimers) and streamed audio (fixes stutter), offline riff render.
+- Next: stage 4 (patch storage/browser, names, soft-takeover, CC map); then snappier envelopes, µ-law reverb memory.
 
 ## Earlier plan (YAM-based): new sounds, waveforms, UI
 

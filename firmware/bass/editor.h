@@ -20,7 +20,18 @@ enum ParamType {
   PT_FILTER_MODE,
   PT_LFO_SHAPE,
   PT_ON_OFF,
+  PT_MOD_SOURCE,
+  PT_MOD_DESTINATION,
+  PT_SLOT,
 };
+
+// Offsets >= 0xf0 are not patch bytes: they address the modulation slot
+// selected on the matrix page (source / destination / amount), or the slot
+// selector itself.
+static const uint8_t kOfsModSource = 0xf0;
+static const uint8_t kOfsModDestination = 0xf1;
+static const uint8_t kOfsModAmount = 0xf2;
+static const uint8_t kOfsModSlot = 0xff;
 
 struct ParamDef {
   uint8_t offset;
@@ -53,6 +64,9 @@ class Editor {
   static void LoadPage();
   static void ChangeValue(uint8_t index, int16_t value);
   static void FormatValue(const ParamDef& p, uint8_t raw, char* out);
+  static uint8_t Get(uint8_t offset);
+  static void Set(uint8_t offset, uint8_t value);
+  static uint8_t slot_;
 
   static uint8_t page_;
   static uint8_t focus_;

@@ -20,6 +20,8 @@ class Engine {
   static void NoteOff(uint8_t note);
   static void AllNotesOff();
   static void PitchBend(uint16_t value);
+  static void ModWheel(uint8_t value) { wheel_ = value; }
+  static void Aftertouch(uint8_t value) { aftertouch_ = value; }
 
   static void SetParameter(uint8_t offset, uint8_t value);
   static uint8_t GetParameter(uint8_t offset);
@@ -51,9 +53,15 @@ class Engine {
   static uint8_t velocity_;
   static uint8_t gate_;
 
-  static uint16_t lfo_phase_;
-  static int8_t lfo_value_;
-  static uint8_t lfo_sh_;
+  static uint16_t lfo_phase_[kNumLfos];
+  static int8_t lfo_value_[kNumLfos];
+  static uint8_t lfo_previous_[kNumLfos];
+  static int16_t mod_[DST_LAST];   // matrix output per destination
+  static uint8_t random_;
+  static uint8_t wheel_;
+  static uint8_t aftertouch_;
+  static int8_t bend_;
+  static uint8_t reverb_wet_;
 
   static uint8_t cutoff_;
   static uint8_t resonance_;

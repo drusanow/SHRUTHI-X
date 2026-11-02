@@ -52,9 +52,9 @@ static const PageDef pages[kNumPages] PROGMEM = {
     { OFS(keytrack), PT_UNSIGNED, 0, 127, "trk" } } },
   { 2, "filt 2", {
     { OFS(filter_mode), PT_FILTER_MODE, 0, FILTER_LAST - 1, "mod" },
-    { OFS(vel_cutoff), PT_UNSIGNED, 0, 127, "vcf" },
-    { OFS(lfo_cutoff), PT_SIGNED, -63, 63, "lfo" },
-    { OFS(vel_amp), PT_UNSIGNED, 0, 127, "vca" } } },
+    { OFS(cutoff), PT_UNSIGNED, 0, 127, "cut" },
+    { OFS(resonance), PT_UNSIGNED, 0, 127, "res" },
+    { OFS(drive), PT_UNSIGNED, 0, 127, "drv" } } },
   { 3, "amp env", {
     { OFS(amp_attack), PT_UNSIGNED, 0, 127, "atk" },
     { OFS(amp_decay), PT_UNSIGNED, 0, 127, "dec" },
@@ -70,16 +70,16 @@ static const PageDef pages[kNumPages] PROGMEM = {
     { OFS(pitch_decay), PT_UNSIGNED, 0, 127, "pdc" },
     { OFS(glide), PT_UNSIGNED, 0, 127, "gld" },
     { OFS(legato), PT_ON_OFF, 0, 1, "lgt" } } },
-  { 4, "lfo", {
-    { OFS(lfo_rate), PT_UNSIGNED, 0, 127, "rat" },
-    { OFS(lfo_shape), PT_LFO_SHAPE, 0, LFO_LAST - 1, "shp" },
-    { OFS(lfo_pitch), PT_SIGNED, -63, 63, "pit" },
-    { OFS(lfo_param), PT_SIGNED, -63, 63, "prm" } } },
-  { 4, "veloc", {
-    { OFS(vel_cutoff), PT_UNSIGNED, 0, 127, "vcf" },
-    { OFS(vel_drive), PT_UNSIGNED, 0, 127, "vdr" },
-    { OFS(vel_amp), PT_UNSIGNED, 0, 127, "vca" },
-    { OFS(lfo_cutoff), PT_SIGNED, -63, 63, "lcf" } } },
+  { 4, "lfos", {
+    { OFS(lfo[0].rate), PT_UNSIGNED, 0, 127, "rt1" },
+    { OFS(lfo[0].shape), PT_LFO_SHAPE, 0, LFO_LAST - 1, "sh1" },
+    { OFS(lfo[1].rate), PT_UNSIGNED, 0, 127, "rt2" },
+    { OFS(lfo[1].shape), PT_LFO_SHAPE, 0, LFO_LAST - 1, "sh2" } } },
+  { 4, "matrix", {
+    { kOfsModSource, PT_MOD_SOURCE, 0, SRC_LAST - 1, "src" },
+    { kOfsModDestination, PT_MOD_DESTINATION, 0, DST_LAST - 1, "dst" },
+    { kOfsModAmount, PT_SIGNED, -63, 63, "amt" },
+    { kOfsModSlot, PT_SLOT, 0, kNumModSlots - 1, "slt" } } },
   { 5, "reverb", {
     { OFS(reverb_mix), PT_UNSIGNED, 0, 127, "mix" },
     { OFS(reverb_decay), PT_UNSIGNED, 0, 127, "dcy" },
@@ -88,8 +88,8 @@ static const PageDef pages[kNumPages] PROGMEM = {
   { 5, "dirt 2", {
     { OFS(drive), PT_UNSIGNED, 0, 127, "drv" },
     { OFS(fold), PT_UNSIGNED, 0, 127, "fld" },
-    { OFS(vel_drive), PT_UNSIGNED, 0, 127, "vdr" },
-    { OFS(noise_level), PT_UNSIGNED, 0, 127, "noi" } } },
+    { OFS(noise_level), PT_UNSIGNED, 0, 127, "noi" },
+    { OFS(sub_level), PT_UNSIGNED, 0, 127, "sub" } } },
   { 5, "patch", {
     { OFS(reverb_mix), PT_UNSIGNED, 0, 127, "rvb" },
     { OFS(cutoff), PT_UNSIGNED, 0, 127, "cut" },
@@ -108,7 +108,16 @@ static const prog_char sub_names[6][5] PROGMEM = {
 };
 static const prog_char filter_names[FILTER_LAST][5] PROGMEM = { "lp", "bp" };
 static const prog_char lfo_names[LFO_LAST][5] PROGMEM = {
-  "tri", "saw", "sqr", "s&h",
+  "tri", "sin", "sqr", "sdn", "sup", "s&h",
+};
+static const prog_char source_names[SRC_LAST][5] PROGMEM = {
+  "lf1", "lf2", "enf", "ena", "vel", "not", "whl", "aft", "bnd", "rnd",
+  "noi", "ofs",
+};
+static const prog_char destination_names[DST_LAST][5] PROGMEM = {
+  "off", "pit", "pt1", "pt2", "pt3", "prm", "pr1", "pr2", "pr3",
+  "lv1", "lv2", "lv3", "sub", "noi", "cut", "res", "drv", "fld", "vca",
+  "lr1", "lr2", "rvb",
 };
 static const prog_char on_off_names[2][5] PROGMEM = { "off", "on" };
 
@@ -117,6 +126,7 @@ static const prog_char on_off_names[2][5] PROGMEM = { "off", "on" };
 /* static */ uint8_t Editor::flash_;
 /* static */ bool Editor::dirty_;
 /* static */ PageDef Editor::current_;
+/* static */ uint8_t Editor::slot_;
 
 static uint32_t flash_until;
 
@@ -160,11 +170,32 @@ void Editor::OnSwitch(uint8_t index) {
 }
 
 /* static */
+uint8_t Editor::Get(uint8_t offset) {
+  if (offset == kOfsModSlot) return slot_;
+  if (offset >= kOfsModSource) {
+    offset = kModMatrixOffset + slot_ * 3 + (offset - kOfsModSource);
+  }
+  return Engine::GetParameter(offset);
+}
+
+/* static */
+void Editor::Set(uint8_t offset, uint8_t value) {
+  if (offset == kOfsModSlot) {
+    slot_ = value;
+    return;
+  }
+  if (offset >= kOfsModSource) {
+    offset = kModMatrixOffset + slot_ * 3 + (offset - kOfsModSource);
+  }
+  Engine::SetParameter(offset, value);
+}
+
+/* static */
 void Editor::ChangeValue(uint8_t index, int16_t value) {
   const ParamDef& p = current_.params[index];
   if (value < p.min) value = p.min;
   if (value > p.max) value = p.max;
-  Engine::SetParameter(p.offset, static_cast<uint8_t>(value));
+  Set(p.offset, static_cast<uint8_t>(value));
 }
 
 /* static */
@@ -179,7 +210,7 @@ void Editor::OnPot(uint8_t index, uint8_t value) {
 /* static */
 void Editor::OnEncoder(int8_t increment) {
   const ParamDef& p = current_.params[focus_];
-  uint8_t raw = Engine::GetParameter(p.offset);
+  uint8_t raw = Get(p.offset);
   int16_t value = p.type == PT_SIGNED ? static_cast<int8_t>(raw) : raw;
   ChangeValue(focus_, value + increment);
   flash_ = 0;
@@ -217,6 +248,11 @@ void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
     case PT_FILTER_MODE: name = filter_names[raw < FILTER_LAST ? raw : 0]; break;
     case PT_LFO_SHAPE: name = lfo_names[raw < LFO_LAST ? raw : 0]; break;
     case PT_ON_OFF: name = on_off_names[raw ? 1 : 0]; break;
+    case PT_MOD_SOURCE: name = source_names[raw < SRC_LAST ? raw : 0]; break;
+    case PT_MOD_DESTINATION:
+      name = destination_names[raw < DST_LAST ? raw : 0];
+      break;
+    case PT_SLOT: raw += 1; break;  // shown as 1..8
   }
   memset(out, ' ', 4);
   if (name) {
@@ -262,7 +298,7 @@ void Editor::Refresh() {
   memset(line, ' ', 16);
   for (uint8_t i = 0; i < 4; ++i) {
     const ParamDef& p = current_.params[i];
-    FormatValue(p, Engine::GetParameter(p.offset), line + i * 4);
+    FormatValue(p, Get(p.offset), line + i * 4);
   }
   display.Print(1, line);
 }

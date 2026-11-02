@@ -66,6 +66,12 @@ static const prog_int8_t soft_clip[256] PROGMEM __attribute__((aligned(256))) = 
   124, 124, 125, 125, 125, 126, 126, 126, 126, 126, 127, 127, 127, 127, 127, 127,
 };
 
+// 1 for sources that swing around zero (a table: a variable shift is a loop
+// on the AVR).
+static const prog_uint8_t source_bipolar[SRC_LAST] PROGMEM = {
+  1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0,
+};
+
 static const prog_char init_patch[] PROGMEM = {
   // osc: shape, param, range, detune, level
   1, 0, 0, 0, 100,
@@ -78,9 +84,18 @@ static const prog_char init_patch[] PROGMEM = {
   0, 45, 20, 30,     // filter ADSR
   0, 60,             // pitch env, decay
   0, 1,              // glide, legato
-  60, LFO_TRIANGLE, 0, 0, 0,
-  20, 0, 40,         // velocity -> cutoff, drive, amp
+  60, LFO_TRIANGLE,  // LFO 1
+  30, LFO_SINE,      // LFO 2
   0, 80, 90,         // reverb mix, decay, damp
+  // modulation matrix: source, destination, amount
+  SRC_VELOCITY, DST_CUTOFF, 20,
+  SRC_VELOCITY, DST_VCA, 16,
+  SRC_LFO_1, DST_PITCH, 0,
+  SRC_WHEEL, DST_PARAM, 0,
+  SRC_LFO_2, DST_PARAM, 0,
+  SRC_AFTERTOUCH, DST_CUTOFF, 0,
+  SRC_ENV_FILTER, DST_NONE, 0,
+  SRC_CONSTANT, DST_NONE, 0,
   'i', 'n', 'i', 't', ' ', ' ', ' ', ' ',
 };
 
@@ -97,9 +112,15 @@ shruthi::NoteStack note_stack;
 /* static */ int16_t Engine::pitch_env_value_;
 /* static */ uint8_t Engine::velocity_;
 /* static */ uint8_t Engine::gate_;
-/* static */ uint16_t Engine::lfo_phase_;
-/* static */ int8_t Engine::lfo_value_;
-/* static */ uint8_t Engine::lfo_sh_;
+/* static */ uint16_t Engine::lfo_phase_[kNumLfos];
+/* static */ int8_t Engine::lfo_value_[kNumLfos];
+/* static */ uint8_t Engine::lfo_previous_[kNumLfos];
+/* static */ int16_t Engine::mod_[DST_LAST];
+/* static */ uint8_t Engine::random_;
+/* static */ uint8_t Engine::wheel_;
+/* static */ uint8_t Engine::aftertouch_;
+/* static */ int8_t Engine::bend_;
+/* static */ uint8_t Engine::reverb_wet_;
 /* static */ uint8_t Engine::cutoff_;
 /* static */ uint8_t Engine::resonance_;
 /* static */ uint8_t Engine::vca_;
@@ -111,6 +132,7 @@ shruthi::NoteStack note_stack;
 /* static */ uint8_t Reverb::write_ptr_;
 /* static */ int8_t Reverb::lp_l_;
 /* static */ int8_t Reverb::lp_r_;
+/* static */ int8_t Reverb::fb_r_;
 /* static */ uint8_t Reverb::decay_;
 /* static */ uint8_t Reverb::damp_;
 
@@ -148,7 +170,11 @@ void Engine::Init() {
   pitch_env_value_ = 0;
   velocity_ = 100;
   gate_ = 0;
-  lfo_phase_ = 0;
+  memset(lfo_phase_, 0, sizeof(lfo_phase_));
+  memset(mod_, 0, sizeof(mod_));
+  wheel_ = aftertouch_ = 0;
+  bend_ = 0;
+  random_ = 128;
   digital_gain_ = digital_gain_target_ = 0;
   reverb_active = false;
   Reverb::Clear();
@@ -161,6 +187,7 @@ void Engine::NoteOn(uint8_t note, uint8_t velocity) {
   note_stack.NoteOn(note, velocity);
   pitch_target_ = static_cast<int16_t>(note) << 7;
   velocity_ = velocity;
+  random_ = Random::GetByte();
   // Glide always applies when "legato" is off; only on overlapping notes
   // when it is on.
   if (!patch_.glide || (patch_.legato && !legato)) {
@@ -200,8 +227,9 @@ void Engine::AllNotesOff() {
 
 /* static */
 void Engine::PitchBend(uint16_t value) {
-  // ±2 semitones.
+  // ±2 semitones, and a bipolar modulation source.
   pitch_bend_ = (static_cast<int16_t>(value) - 8192) >> 5;
+  bend_ = (static_cast<int16_t>(value) - 8192) >> 6;
 }
 
 /* static */
@@ -272,30 +300,42 @@ void Engine::UpdateControl() {
     pitch_env_value_ = S16U8MulShift8(pitch_env_value_, coef);
   }
 
-  // LFO.
-  lfo_phase_ += shruthi::ResourcesManager::Lookup<uint16_t, uint8_t>(
-      shruthi::lut_res_lfo_increments, patch_.lfo_rate);
-  uint8_t ph = lfo_phase_ >> 8;
-  switch (patch_.lfo_shape) {
-    case LFO_TRIANGLE:
-      {
-        uint8_t t = ph << 1;
-        if (ph & 0x80) t = ~t;
-        lfo_value_ = static_cast<int8_t>(t - 128);
-      }
-      break;
-    case LFO_SAW_DOWN:
-      lfo_value_ = 127 - ph;
-      break;
-    case LFO_SQUARE:
-      lfo_value_ = ph & 0x80 ? -127 : 127;
-      break;
-    default:
-      if (ph < lfo_sh_) {
-        lfo_value_ = Random::GetByte();
-      }
-      lfo_sh_ = ph;
-      break;
+  // LFOs. Rates are modulated by the previous block's matrix output.
+  for (uint8_t i = 0; i < kNumLfos; ++i) {
+    uint8_t rate = Clamp7(patch_.lfo[i].rate + (mod_[DST_LFO_1_RATE + i] >> 7));
+    lfo_phase_[i] += shruthi::ResourcesManager::Lookup<uint16_t, uint8_t>(
+        shruthi::lut_res_lfo_increments, rate);
+    uint8_t ph = lfo_phase_[i] >> 8;
+    int8_t v;
+    switch (patch_.lfo[i].shape) {
+      case LFO_TRIANGLE:
+        {
+          uint8_t t = ph << 1;
+          if (ph & 0x80) t = ~t;
+          v = static_cast<int8_t>(t - 128);
+        }
+        break;
+      case LFO_SINE:
+        v = static_cast<int8_t>(pgm_read_byte(shruthi::wav_res_sine + ph) - 128);
+        break;
+      case LFO_SQUARE:
+        v = ph & 0x80 ? -127 : 127;
+        break;
+      case LFO_SAW_DOWN:
+        v = 127 - ph;
+        break;
+      case LFO_SAW_UP:
+        v = static_cast<int8_t>(ph - 128);
+        break;
+      default:
+        v = lfo_value_[i];
+        if (ph < lfo_previous_[i]) {
+          v = Random::GetByte();
+        }
+        break;
+    }
+    lfo_previous_[i] = ph;
+    lfo_value_[i] = v;
   }
 
   // Envelopes.
@@ -306,24 +346,70 @@ void Engine::UpdateControl() {
   uint8_t amp = env_amp.Render();
   uint8_t flt = env_flt.Render();
 
-  // Velocity scaling of the amplitude: vel_amp = 0 ignores velocity.
-  uint8_t vel_loss = U8U8MulShift8(patch_.vel_amp << 1, (127 - velocity_) << 1);
-  uint8_t level = U8U8MulShift8(amp, ~vel_loss);
+  // Modulation sources (bipolar ones stored as int8 in the same byte).
+  uint8_t src[SRC_LAST];
+  src[SRC_LFO_1] = lfo_value_[0];
+  src[SRC_LFO_2] = lfo_value_[1];
+  src[SRC_ENV_FILTER] = flt;
+  src[SRC_ENV_AMP] = amp;
+  src[SRC_VELOCITY] = velocity_ << 1;
+  {
+    int16_t n = (pitch_value_ - (60 << 7)) >> 6;  // 2 per semitone around C4
+    src[SRC_NOTE] = n > 127 ? 127 : (n < -128 ? -128 : n);
+  }
+  src[SRC_WHEEL] = wheel_ << 1;
+  src[SRC_AFTERTOUCH] = aftertouch_ << 1;
+  src[SRC_BEND] = bend_;
+  src[SRC_RANDOM] = random_;
+  src[SRC_NOISE] = Random::GetByte();
+  src[SRC_CONSTANT] = 255;
+
+  // Modulation matrix. Each slot adds amount x source to its destination
+  // (full amount x full source = +-16k, scaled per destination where it is
+  // used). VCA slots multiply instead, Shruthi style: the amount is the
+  // depth by which the source scales the VCA (velocity -> VCA is velocity
+  // sensitivity, LFO -> VCA is tremolo).
+  memset(mod_, 0, sizeof(mod_));
+  uint8_t vca_gain = 255;
+  for (uint8_t i = 0; i < kNumModSlots; ++i) {
+    const ModSlot& m = patch_.mod[i];
+    uint8_t d = m.destination;
+    if (d == DST_NONE || d >= DST_LAST || !m.amount || m.source >= SRC_LAST) {
+      continue;
+    }
+    uint8_t v = src[m.source];
+    bool bipolar = pgm_read_byte(source_bipolar + m.source);
+    if (d == DST_VCA) {
+      uint8_t u = bipolar ? (v ^ 0x80) : v;
+      uint8_t depth = m.amount < 0 ? -m.amount : m.amount;
+      depth = depth >= 63 ? 255 : depth << 2;
+      if (m.amount < 0) u = ~u;
+      vca_gain = U8U8MulShift8(vca_gain, ~U8U8MulShift8(depth, ~u));
+      continue;
+    }
+    int16_t c = bipolar ? S8S8Mul(m.amount, static_cast<int8_t>(v)) << 1
+                        : S8U8Mul(m.amount, v);
+    mod_[d] += c;
+  }
+  uint8_t level = U8U8MulShift8(amp, vca_gain);
 
   // Filter cutoff (14-bit).
   int16_t cutoff = static_cast<int16_t>(patch_.cutoff) << 7;
   cutoff += S8U8Mul(patch_.filter_env, flt);
   cutoff += static_cast<int16_t>(
       (static_cast<int32_t>(pitch_value_ - (60 << 7)) * patch_.keytrack) >> 7);
-  cutoff += S8S8Mul(patch_.lfo_cutoff, lfo_value_) >> 1;
-  cutoff += U8U8Mul(patch_.vel_cutoff, velocity_) >> 1;
+  cutoff += mod_[DST_CUTOFF];
   cutoff += 16 << 7;  // Polivoks offset (as in YAM).
   cutoff_ = ClipU14(cutoff) >> 6;
 
   // Resonance with the Polivoks knee.
-  uint8_t res = patch_.resonance << 1;
+  uint8_t res = Clamp7(patch_.resonance + (mod_[DST_RESONANCE] >> 7)) << 1;
   res = (res >> 1) + (res < 128 ? res : 128);
   resonance_ = res >= 252 ? 255 : res;
+
+  // Reverb send (modulatable); the reverb itself is on whenever the patch's
+  // mix is above 0, so modulation never flips the VCA mode.
+  reverb_wet_ = Clamp7(patch_.reverb_mix + (mod_[DST_REVERB] >> 7)) << 1;
 
   // VCA: analog when the reverb is off; otherwise the analog VCA stays open
   // and the envelope is applied digitally before the reverb, so tails ring
@@ -344,8 +430,9 @@ void Engine::UpdateControl() {
 
 /* static */
 void Engine::RenderOscillators() {
-  int16_t base = pitch_value_ + pitch_bend_ + pitch_env_value_;
-  base += S8S8Mul(patch_.lfo_pitch, lfo_value_) >> 6;
+  // Pitch modulation: full scale (+-16k) = +-16 semitones.
+  int16_t base = pitch_value_ + pitch_bend_ + pitch_env_value_ +
+      (mod_[DST_PITCH] >> 3);
   for (uint8_t i = 0; i < kNumOsc; ++i) {
     const OscPatch& o = patch_.osc[i];
     uint8_t shape = o.shape < kNumShapes ? o.shape : 0;
@@ -357,14 +444,15 @@ void Engine::RenderOscillators() {
       }
       continue;
     }
-    int16_t pitch = base + (static_cast<int16_t>(o.range) << 7) + (o.detune << 1);
+    int16_t pitch = base + (static_cast<int16_t>(o.range) << 7) + (o.detune << 1) +
+        (mod_[DST_PITCH_1 + i] >> 3);
     if (pitch < (12 << 7)) pitch = 12 << 7;
     uint24_t increment = PitchToIncrement(pitch);
     if (i == 0) {
       sub_increment = ((static_cast<uint32_t>(increment.integral) << 8) |
                        increment.fractional) >> 1;
     }
-    uint8_t param = Clamp7(o.param + (S8S8Mul(patch_.lfo_param, lfo_value_) >> 7));
+    uint8_t param = Clamp7(o.param + ((mod_[DST_PARAM] + mod_[DST_PARAM_1 + i]) >> 7));
     uint8_t note = U15ShiftRight7(pitch);
     if (shape >= kFirstWavetableShape) {
       RenderWavetable(
@@ -436,8 +524,8 @@ static void RenderSub(uint8_t shape, uint8_t* out) {
 // Waveshaper: fold -> drive -> soft clip, baked into a 256-entry RAM table
 // indexed by the saturated mixer output (x ^ 0x80) and holding the final
 // unsigned output sample. Fold and drive therefore cost nothing per sample.
-// When their settings change, the spare table is rebuilt 32 entries per block
-// (8 blocks) and then swapped in.
+// When their settings change, the spare table is rebuilt 16 entries per block
+// (16 blocks, ~16 ms) and then swapped in.
 static uint8_t shaper[2][256] __attribute__((aligned(256)));
 static uint8_t shaper_active;
 static uint8_t shaper_fold[2];
@@ -493,8 +581,8 @@ static void ShaperUpdate(uint8_t fold, uint8_t drive_gain, bool immediate) {
     shaper_fold[b] = fold;
     shaper_drive[b] = drive_gain;
   }
-  ShaperBuild(b, shaper_fold[b], shaper_drive[b], shaper_build_pos, 32);
-  shaper_build_pos += 32;
+  ShaperBuild(b, shaper_fold[b], shaper_drive[b], shaper_build_pos, 16);
+  shaper_build_pos += 16;
   if (shaper_build_pos == 0) {  // wrapped: all 256 entries done
     shaper_active = b;
     shaper_building = false;
@@ -510,7 +598,7 @@ static void ShaperReset(uint8_t fold) {
 // plus optional noise, saturates to s8, and maps through the shaper table to
 // the final unsigned sample. Inactive sources have gain 0, so their buffer
 // content is irrelevant. ~50 cycles per sample (+8 with noise).
-static inline __attribute__((always_inline)) void MixFour(
+static __attribute__((noinline)) void MixFour(
     const uint8_t* a, const uint8_t* b, uint8_t* out, uint8_t page,
     uint8_t g0, uint8_t g1, uint8_t g2, uint8_t g3,
     uint8_t noise_gain, uint8_t* noise_state) {
@@ -612,22 +700,72 @@ static inline __attribute__((always_inline)) uint8_t SatAddOut(int8_t a, int8_t 
 
 static uint8_t noise_state = 1;
 
+// Reverb path, 8 samples: digital VCA in place (d holds shaper output as
+// unsigned samples on entry, signed VCA'd samples on exit); returns their
+// average for the reverb input. ~11 cycles/sample.
+static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t g) {
+  uint8_t n = 8, t, zero = 0, sl = 0, sh = 0;
+  asm volatile(
+    "1: ld %[t], X"         "\n\t"
+    "subi %[t], 0x80"       "\n\t"
+    "mulsu %[t], %[g]"      "\n\t"
+    "st X+, r1"             "\n\t"
+    "add %[sl], r1"         "\n\t"
+    "adc %[sh], %[z]"       "\n\t"
+    "sbrc r1, 7"            "\n\t"
+    "dec %[sh]"             "\n\t"
+    "dec %[n]"              "\n\t"
+    "brne 1b"               "\n\t"
+    "clr r1"                "\n\t"
+    : [d] "+x" (d), [n] "+r" (n), [t] "=&a" (t), [sl] "+r" (sl), [sh] "+r" (sh)
+    : [g] "a" (g), [z] "r" (zero)
+    : "r0", "memory");
+  int16_t sum = static_cast<int16_t>((static_cast<uint16_t>(sh) << 8) | sl);
+  return static_cast<int8_t>(sum >> 3);
+}
+
+// Reverb path, 8 samples: out = saturate(y + wet) as unsigned samples, with
+// wet a linear ramp in 8.8 fixed point. ~12 cycles/sample.
+static inline __attribute__((always_inline)) void WetGroup(
+    const int8_t* y, uint8_t* out, int16_t wet, int16_t step) {
+  uint8_t n = 8, t;
+  asm volatile(
+    "1: add %A[w], %A[s]"   "\n\t"
+    "adc %B[w], %B[s]"      "\n\t"
+    "ld %[t], X+"           "\n\t"
+    "add %[t], %B[w]"       "\n\t"
+    "brvc 2f"               "\n\t"
+    "ldi %[t], 0x7f"        "\n\t"
+    "sbrc %B[w], 7"         "\n\t"
+    "ldi %[t], 0x80"        "\n\t"
+    "2: subi %[t], 0x80"    "\n\t"
+    "st Z+, %[t]"           "\n\t"
+    "dec %[n]"              "\n\t"
+    "brne 1b"               "\n\t"
+    : [y] "+x" (y), [o] "+z" (out), [w] "+r" (wet), [n] "+r" (n), [t] "=&d" (t)
+    : [s] "r" (step)
+    : "memory");
+}
+
 /* static */
 void Engine::Mix() {
   // Gains are level (0..127): each source contributes at most half scale, so
   // the mixer reaches full scale with two sources at full level and
   // saturates (softly, through the shaper) beyond.
-  uint8_t g0 = patch_.osc[0].shape ? patch_.osc[0].level : 0;
-  uint8_t g1 = patch_.osc[1].shape ? patch_.osc[1].level : 0;
-  uint8_t g2 = patch_.osc[2].shape ? patch_.osc[2].level : 0;
-  uint8_t g3 = patch_.sub_level;
+  uint8_t g0 = patch_.osc[0].shape ?
+      Clamp7(patch_.osc[0].level + (mod_[DST_LEVEL_1] >> 7)) : 0;
+  uint8_t g1 = patch_.osc[1].shape ?
+      Clamp7(patch_.osc[1].level + (mod_[DST_LEVEL_2] >> 7)) : 0;
+  uint8_t g2 = patch_.osc[2].shape ?
+      Clamp7(patch_.osc[2].level + (mod_[DST_LEVEL_3] >> 7)) : 0;
+  uint8_t g3 = Clamp7(patch_.sub_level + (mod_[DST_SUB] >> 7));
+  uint8_t noise_level = Clamp7(patch_.noise_level + (mod_[DST_NOISE] >> 7));
   if (g3) {
     RenderSub(patch_.sub_shape, sub_buffer);
   }
 
-  uint8_t fold = patch_.fold << 1;
-  uint8_t drive = Clamp7(patch_.drive +
-      (U8U8Mul(patch_.vel_drive, velocity_) >> 7)) << 1;
+  uint8_t fold = Clamp7(patch_.fold + (mod_[DST_FOLD] >> 7)) << 1;
+  uint8_t drive = Clamp7(patch_.drive + (mod_[DST_DRIVE] >> 7)) << 1;
   uint8_t drive_gain = 16 + U8U8MulShift8(U8U8MulShift8(drive, drive), 239);
   ShaperUpdate(fold, drive_gain, false);
   uint8_t page = static_cast<uint8_t>(
@@ -636,7 +774,7 @@ void Engine::Mix() {
   uint8_t* out = audio_block();
   if (!reverb_active) {
     MixFour(mix_a, mix_b, out, page, g0, g1, g2, g3,
-            patch_.noise_level, &noise_state);
+            noise_level, &noise_state);
     audio_commit_block();
     digital_gain_ = digital_gain_target_;
     return;
@@ -644,37 +782,33 @@ void Engine::Mix() {
 
   uint8_t* d = reinterpret_cast<uint8_t*>(dry);
   MixFour(mix_a, mix_b, d, page, g0, g1, g2, g3,
-          patch_.noise_level, &noise_state);
+          noise_level, &noise_state);
 
-  // Reverb mode. Per group of 4 samples: digital VCA (gain stepped per group,
-  // i.e. at 9.8 kHz), one reverb tick on the group average, then dry +
-  // linearly interpolated wet. The wet signal is scaled once per tick.
+  // Reverb mode. Per group of 8 samples (the tank runs at 4.9 kHz): digital
+  // VCA gain stepped per group, one reverb tick on the group average, then
+  // dry + linearly interpolated wet. The wet signal is scaled once per tick.
   Reverb::set_params(128 + ((patch_.reverb_decay * 15) >> 4),
                      255 - ((patch_.reverb_damp * 15) >> 3));
-  uint8_t wet_gain = patch_.reverb_mix << 1;
-  // Digital VCA gain in 8.8 fixed point, stepped once per group of 4
-  // (10 groups per block): increment = delta * 256 / 10, rounded down so it
-  // never overshoots; the block end snaps to the target.
+  uint8_t wet_gain = reverb_wet_;
+  // Digital VCA gain in 8.8 fixed point, 5 steps per block:
+  // increment = delta * 256 / 5, rounded down so it never overshoots; the
+  // block end snaps to the target.
   uint16_t dg = static_cast<uint16_t>(digital_gain_) << 8;
   int16_t dg_inc = (static_cast<int16_t>(digital_gain_target_) -
-                    static_cast<int16_t>(digital_gain_)) * 25;
+                    static_cast<int16_t>(digital_gain_)) * 51;
   int8_t wet = reverb_last;
-  for (uint8_t k = 0; k < kAudioBlockSize / 4; ++k) {
+  for (uint8_t k = 0; k < kAudioBlockSize / 8; ++k) {
     dg += dg_inc;
-    uint8_t g = dg >> 8;
-    int8_t y0 = S8U8MulShift8(static_cast<int8_t>(d[0] ^ 0x80), g);
-    int8_t y1 = S8U8MulShift8(static_cast<int8_t>(d[1] ^ 0x80), g);
-    int8_t y2 = S8U8MulShift8(static_cast<int8_t>(d[2] ^ 0x80), g);
-    int8_t y3 = S8U8MulShift8(static_cast<int8_t>(d[3] ^ 0x80), g);
-    // Average of 4, from halves so the sum fits 8 bits.
-    int8_t avg = ((y0 >> 1) + (y1 >> 1) + (y2 >> 1) + (y3 >> 1)) >> 1;
+    int8_t avg = VcaGroup(d, dg >> 8);
     int8_t w = S8U8MulShift8(Reverb::Tick(avg), wet_gain);
-    int8_t step = (w - wet) >> 2;
-    wet += step; *out++ = SatAddOut(y0, wet);
-    wet += step; *out++ = SatAddOut(y1, wet);
-    wet += step; *out++ = SatAddOut(y2, wet);
-    wet = w;     *out++ = SatAddOut(y3, wet);
-    d += 4;
+    // Wet in 8.8 fixed point: 8 steps of (w - wet) * 256 / 8 land exactly
+    // on w.
+    WetGroup(reinterpret_cast<const int8_t*>(d), out,
+             static_cast<int16_t>(wet) << 8,
+             static_cast<int16_t>(static_cast<int16_t>(w) - wet) << 5);
+    wet = w;
+    d += 8;
+    out += 8;
   }
   reverb_last = wet;
   digital_gain_ = digital_gain_target_;

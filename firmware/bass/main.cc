@@ -50,10 +50,13 @@ struct MidiHandler : public midi::MidiDevice {
     Engine::PitchBend(value);
   }
   static void AllNotesOff(uint8_t channel) { Engine::AllNotesOff(); }
+  static void Aftertouch(uint8_t channel, uint8_t value) { Engine::Aftertouch(value); }
+  static void Aftertouch(uint8_t channel, uint8_t note, uint8_t value) { Engine::Aftertouch(value); }
   static void AllSoundOff(uint8_t channel) { Engine::AllNotesOff(); }
   static void ControlChange(uint8_t channel, uint8_t controller,
                             uint8_t value) {
     switch (controller) {
+      case 1: Engine::ModWheel(value); break;
       case 98: nrpn_offset_ = value; nrpn_msb_ = 0; break;
       case 6: nrpn_msb_ = value; break;
       case 38:
@@ -79,15 +82,14 @@ volatile uint8_t bass_num_glitches_;
 uint8_t bass_midi_buf[32] __attribute__((aligned(32)));
 volatile uint8_t bass_midi_rd;
 volatile uint8_t bass_midi_wr;
-uint8_t bass_div_midi = 1;
 uint8_t bass_div_ui = 1;
 }
 
 // 39 kHz sample ISR, hand-written to save only the 5 registers it uses
 // (the C version pushed/popped ~12). Every sample: write the next sample to
-// OCR1B (0x8a). Every 4th: poll the UART (UCSR0A 0xc0 / UDR0 0xc6) into the
-// MIDI ring. Every 20th: enable the timer 1 overflow interrupt (TIMSK1 0x6f),
-// which runs the UI poll outside this ISR (same trick as YAM).
+// OCR1B (0x8a). Every 20th: enable the timer 1 overflow interrupt (TIMSK1
+// 0x6f), which runs the UI poll outside this ISR (same trick as YAM). MIDI
+// input has its own receive interrupt, so it costs nothing between bytes.
 ISR(TIMER2_OVF_vect, ISR_NAKED) {
   asm volatile(
     "push r24"                          "\n\t"
@@ -115,26 +117,8 @@ ISR(TIMER2_OVF_vect, ISR_NAKED) {
     "1: lds r24, bass_num_glitches_"    "\n\t"
     "inc r24"                           "\n\t"
     "sts bass_num_glitches_, r24"       "\n\t"
-    // MIDI input, every 4 samples.
-    "2: lds r24, bass_div_midi"         "\n\t"
-    "dec r24"                           "\n\t"
-    "brne 3f"                           "\n\t"
-    "lds r25, 0xc0"                     "\n\t"
-    "sbrs r25, 7"                       "\n\t"
-    "rjmp 4f"                           "\n\t"
-    "lds r25, 0xc6"                     "\n\t"
-    "lds r24, bass_midi_wr"             "\n\t"
-    "mov r30, r24"                      "\n\t"
-    "ldi r31, hi8(bass_midi_buf)"       "\n\t"
-    "subi r30, lo8(-(bass_midi_buf))"   "\n\t"
-    "st Z, r25"                         "\n\t"
-    "inc r24"                           "\n\t"
-    "andi r24, 0x1f"                    "\n\t"
-    "sts bass_midi_wr, r24"             "\n\t"
-    "4: ldi r24, 4"                     "\n\t"
-    "3: sts bass_div_midi, r24"         "\n\t"
     // UI poll trigger, every 20 samples.
-    "lds r24, bass_div_ui"              "\n\t"
+    "2: lds r24, bass_div_ui"           "\n\t"
     "dec r24"                           "\n\t"
     "brne 5f"                           "\n\t"
     "lds r25, 0x6f"                     "\n\t"
@@ -150,6 +134,12 @@ ISR(TIMER2_OVF_vect, ISR_NAKED) {
     "pop r24"                           "\n\t"
     "reti"                              "\n\t"
   );
+}
+
+ISR(USART0_RX_vect) {
+  uint8_t w = bass_midi_wr;
+  bass_midi_buf[w] = UDR0;
+  bass_midi_wr = (w + 1) & 0x1f;
 }
 
 ISR(TIMER1_OVF_vect, ISR_NOBLOCK) {
@@ -184,6 +174,7 @@ void Init() {
   sei();
   vco_out.Init();
   midi_io.Init();
+  UCSR0B |= _BV(RXCIE0);  // MIDI bytes arrive through USART0_RX_vect
   Timer<0>::set_prescaler(1);
   Timer<0>::set_mode(TIMER_PWM_PHASE_CORRECT);
   Timer<1>::set_prescaler(1);

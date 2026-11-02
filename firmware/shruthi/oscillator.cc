@@ -811,9 +811,10 @@ void Oscillator::RenderSync(uint8_t* buffer) {
   // Above ~G5/G6 the slave is close to Nyquist anyway: skip the polyBLEP
   // corrections to stay within the CPU budget (like YAM's saw does).
 #ifdef BASS_BUILD
-  // The bass engine runs three oscillators plus reverb: both sync shapes go
-  // naive from C6 up to stay in budget.
-  uint8_t naive = note_ > 83;
+  // The bass engine runs three oscillators, a modulation matrix and reverb:
+  // both sync shapes go naive above G5 (YAM already does this for sync
+  // square) to stay in budget.
+  uint8_t naive = note_ > 79;
 #else
   uint8_t naive = note_ > (shape_ == WAVEFORM_SYNC_SQUARE ? 79 : 91);
 #endif

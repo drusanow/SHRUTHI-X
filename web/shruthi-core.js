@@ -38,7 +38,21 @@ export class Shruthi {
                  compPortA: avr.portDConfig.PORT, compPinA: 5, compPortB: avr.portDConfig.PORT, compPinB: 4 };
     const t2 = { ...avr.timer2Config, compAInterrupt: V(9), compBInterrupt: V(10), ovfInterrupt: V(11),
                  compPortA: avr.portDConfig.PORT, compPinA: 7, compPortB: avr.portDConfig.PORT, compPinB: 6 };
-    this.timers = [new avr.AVRTimer(cpu, t0), new avr.AVRTimer(cpu, t1), new avr.AVRTimer(cpu, t2)];
+    // Timers. avr8js models a prescaler of 1 with a clock event on every CPU
+    // cycle for each timer (~60M callbacks per emulated second; half the
+    // emulator's time). Firmware that only needs the sample interrupt
+    // (timer 2 overflow, every 510 cycles) and the UI-poll trick (timer 1
+    // overflow, enabled from the sample ISR) can use opts.fastTimers: the run
+    // loop raises those two interrupts itself. PWM compare values are read
+    // straight from the OCR registers either way.
+    this.fastTimers = !!opts.fastTimers;
+    if (!this.fastTimers) {
+      this.timers = [new avr.AVRTimer(cpu, t0), new avr.AVRTimer(cpu, t1), new avr.AVRTimer(cpu, t2)];
+    }
+    this.nextT2 = SAMPLE_PERIOD;
+    this.nextT1 = SAMPLE_PERIOD + (SAMPLE_PERIOD >> 1);
+    this.t2Pending = false;
+    this.t1Pending = false;
     this.portA = new avr.AVRIOPort(cpu, avr.portAConfig);
     this.portB = new avr.AVRIOPort(cpu, avr.portBConfig);
     this.portC = new avr.AVRIOPort(cpu, avr.portCConfig);
@@ -183,9 +197,30 @@ export class Shruthi {
         }
       }
       const stop = Math.min(end, cpu.cycles + 2048);
+      if (!this.fastTimers) {
+        while (cpu.cycles < stop) {
+          avr.avrInstruction(cpu);
+          cpu.tick();
+        }
+        continue;
+      }
+      const data = cpu.data;
       while (cpu.cycles < stop) {
         avr.avrInstruction(cpu);
         cpu.tick();
+        if (cpu.cycles >= this.nextT2) {
+          this.nextT2 += SAMPLE_PERIOD;
+          if (data[0x70] & 1) this.t2Pending = true;        // TIMSK2.TOIE2
+        }
+        if (cpu.cycles >= this.nextT1) {
+          this.nextT1 += SAMPLE_PERIOD;
+          if (data[0x6f] & 1) this.t1Pending = true;        // TIMSK1.TOIE1
+        }
+        if ((this.t2Pending || this.t1Pending) && (data[0x5f] & 0x80)) {
+          // Lower vector = higher priority: timer 2 OVF (11) before timer 1 OVF (15).
+          if (this.t2Pending) { this.t2Pending = false; avr.avrInterrupt(cpu, V(11)); }
+          else { this.t1Pending = false; avr.avrInterrupt(cpu, V(15)); }
+        }
       }
     }
   }
