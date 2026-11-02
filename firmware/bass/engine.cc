@@ -128,13 +128,16 @@ shruthi::NoteStack note_stack;
 /* static */ uint8_t Engine::digital_gain_target_;
 
 // Page-aligned: the reverb addresses its delay lines with 8-bit offsets.
-/* static */ int8_t Reverb::mem_[kReverbSize] __attribute__((aligned(256)));
 /* static */ uint8_t Reverb::write_ptr_;
-/* static */ int8_t Reverb::lp_l_;
-/* static */ int8_t Reverb::lp_r_;
-/* static */ int8_t Reverb::fb_r_;
-/* static */ uint8_t Reverb::decay_;
-/* static */ uint8_t Reverb::damp_;
+/* static */ int8_t Reverb::lp_1_;
+/* static */ int8_t Reverb::lp_2_;
+/* static */ uint8_t Reverb::rt_;
+/* static */ uint8_t Reverb::klp_;
+/* static */ uint16_t Reverb::lfo_1_;
+/* static */ uint16_t Reverb::lfo_2_;
+/* static */ uint8_t Engine::reverb_shed_;
+/* static */ uint16_t Reverb::o1_;
+/* static */ uint16_t Reverb::o2_;
 
 // Mixer inputs, laid out in two pairs so the mixer loop can reach both
 // buffers of a pair from one Z pointer (ld Z+ / ldd Z+39).
@@ -543,7 +546,9 @@ static void RenderSub(uint8_t shape, uint8_t* out) {
 // unsigned output sample. Fold and drive therefore cost nothing per sample.
 // When their settings change, the spare table is rebuilt 16 entries per block
 // (16 blocks, ~16 ms) and then swapped in.
-static uint8_t shaper[2][256] __attribute__((aligned(256)));
+// Two 256-byte pages at a fixed, page-aligned address (bass_shaper,
+// declared in audio_io.h).
+#define shaper bass_shaper
 static uint8_t shaper_active;
 static uint8_t shaper_fold[2];
 static uint8_t shaper_drive[2];
@@ -741,7 +746,7 @@ static inline __attribute__((always_inline)) uint8_t SatAddOut(int8_t a, int8_t 
 
 static uint8_t noise_state = 1;
 
-// Reverb path, 8 samples: digital VCA in place (d holds shaper output as
+// Reverb path, 10 samples (one tank tick): digital VCA in place (d holds shaper output as
 // unsigned samples on entry, signed VCA'd samples on exit); returns their
 // average for the reverb input. ~11 cycles/sample.
 static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t g) {
@@ -749,7 +754,7 @@ static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t
   // zero/sl/sh are cleared inside the asm: given as inputs holding 0, gcc
   // put zero and sl in the same register, so "adc sh, zero" added the
   // running sum (found by host/test/twin_engine.cc).
-  uint8_t n = 8, t, zero, sl, sh;
+  uint8_t n = kReverbGroup, t, zero, sl, sh;
   asm volatile(
     "clr %[z]"              "\n\t"
     "clr %[sl]"             "\n\t"
@@ -773,7 +778,7 @@ static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t
   uint8_t sl, sh;
   {
     int16_t acc = 0;
-    for (uint8_t j = 0; j < 8; ++j) {
+    for (uint8_t j = 0; j < kReverbGroup; ++j) {
       int8_t y = static_cast<int16_t>(static_cast<int8_t>(d[j] ^ 0x80) * g) >> 8;
       d[j] = static_cast<uint8_t>(y);
       acc += y;
@@ -782,15 +787,15 @@ static inline __attribute__((always_inline)) int8_t VcaGroup(uint8_t* d, uint8_t
   }
 #endif
   int16_t sum = static_cast<int16_t>((static_cast<uint16_t>(sh) << 8) | sl);
-  return static_cast<int8_t>(sum >> 3);
+  return static_cast<int8_t>((sum * 25) >> 8);  // / 10.24 (|sum| <= 1280)
 }
 
-// Reverb path, 8 samples: out = saturate(y + wet) as unsigned samples, with
+// Reverb path, 10 samples: out = saturate(y + wet) as unsigned samples, with
 // wet a linear ramp in 8.8 fixed point. ~12 cycles/sample.
 static inline __attribute__((always_inline)) void WetGroup(
     const int8_t* y, uint8_t* out, int16_t wet, int16_t step) {
 #ifdef __AVR__
-  uint8_t n = 8, t;
+  uint8_t n = kReverbGroup, t;
   asm volatile(
     "1: add %A[w], %A[s]"   "\n\t"
     "adc %B[w], %B[s]"      "\n\t"
@@ -808,7 +813,7 @@ static inline __attribute__((always_inline)) void WetGroup(
     : [s] "r" (step)
     : "memory");
 #else
-  for (uint8_t j = 0; j < 8; ++j) {
+  for (uint8_t j = 0; j < kReverbGroup; ++j) {
     wet += step;
     *out++ = SatAddOut(y[j], static_cast<int8_t>(static_cast<uint16_t>(wet) >> 8));
   }
@@ -851,31 +856,35 @@ void Engine::Mix() {
   MixFour(mix_a, mix_b, d, page, g0, g1, g2, g3,
           noise_level, &noise_state);
 
-  // Reverb mode. Per group of 8 samples (the tank runs at 4.9 kHz): digital
-  // VCA gain stepped per group, one reverb tick on the group average, then
-  // dry + linearly interpolated wet. The wet signal is scaled once per tick.
-  Reverb::set_params(128 + ((patch_.reverb_decay * 15) >> 4),
+  // Reverb mode. Per group of 10 samples (the tank runs at 3.92 kHz):
+  // digital VCA gain stepped per group, one reverb tick on the group
+  // average, then dry + linearly interpolated wet. The wet signal is scaled
+  // once per tick. Decay 0..127 -> loop gain 160..244; damping 0..127 ->
+  // loop lowpass coefficient 255 (open) .. 17.
+  Reverb::set_params(160 + ((patch_.reverb_decay * 85) >> 7),
                      255 - ((patch_.reverb_damp * 15) >> 3));
   uint8_t wet_gain = reverb_wet_;
-  // Digital VCA gain in 8.8 fixed point, 5 steps per block:
-  // increment = delta * 256 / 5, rounded down so it never overshoots; the
-  // block end snaps to the target.
+  const uint8_t shed = reverb_shed_;
+  if (!shed) Reverb::UpdateLfos();
+  // Digital VCA gain in 8.8 fixed point, 4 steps per block of
+  // delta * 256 / 4: the last one lands exactly on the target.
   uint16_t dg = static_cast<uint16_t>(digital_gain_) << 8;
   int16_t dg_inc = (static_cast<int16_t>(digital_gain_target_) -
-                    static_cast<int16_t>(digital_gain_)) * 51;
+                    static_cast<int16_t>(digital_gain_)) * 64;
   int8_t wet = reverb_last;
-  for (uint8_t k = 0; k < kAudioBlockSize / 8; ++k) {
+  for (uint8_t k = 0; k < kReverbTicks; ++k) {
     dg += dg_inc;
     int8_t avg = VcaGroup(d, dg >> 8);
-    int8_t w = S8U8MulShift8(Reverb::Tick(avg), wet_gain);
-    // Wet in 8.8 fixed point: 8 steps of (w - wet) * 256 / 8 land exactly
-    // on w.
+    int8_t w = shed ? wet : S8U8MulShift8(Reverb::Tick(avg), wet_gain);
+    // Wet in 8.8 fixed point: 10 steps of (w - wet) * 25.5 end within one
+    // LSB of w (25.6 could overflow 16 bits); the next group starts on w.
+    int16_t delta = static_cast<int16_t>(w) - wet;
     WetGroup(reinterpret_cast<const int8_t*>(d), out,
              static_cast<int16_t>(wet) << 8,
-             static_cast<int16_t>(static_cast<int16_t>(w) - wet) << 5);
+             static_cast<int16_t>(delta * 25 + (delta >> 1)));
     wet = w;
-    d += 8;
-    out += 8;
+    d += kReverbGroup;
+    out += kReverbGroup;
   }
   reverb_last = wet;
   digital_gain_ = digital_gain_target_;

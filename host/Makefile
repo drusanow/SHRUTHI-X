@@ -6,18 +6,19 @@ FW = ../firmware
 SRC = bass_host.cc $(FW)/bass/engine.cc $(FW)/bass/editor.cc $(FW)/bass/wavetables.cc \
       $(FW)/shruthi/oscillator.cc $(FW)/shruthi/note_stack.cc $(FW)/shruthi/resources.cc \
       $(FW)/avrlib/random.cc
+HDRS = $(wildcard $(FW)/bass/*.h $(FW)/shruthi/*.h $(FW)/avrlib/*.h shim/*/*.h)
 FLAGS = -DBASS_BUILD -I shim -I $(FW) -O2 -fno-exceptions -fno-rtti -Wno-narrowing \
         -fno-strict-aliasing -fwrapv -Wno-deprecated-declarations
 
 native: bass_native
-bass_native: $(SRC) native_main.cc
+bass_native: $(SRC) $(HDRS) native_main.cc
 	g++ -std=gnu++14 $(FLAGS) -o $@ $(SRC) native_main.cc
 
 WASM2JS ?= npx --yes -p binaryen@116.0.0 wasm2js
 wasm: ../web/bass_engine.wasm ../web/bass_engine.js
 ../web/bass_engine.js: ../web/bass_engine.wasm
 	$(WASM2JS) $< -O2 --emscripten -o $@
-../web/bass_engine.wasm: $(SRC) libc/libc.c
+../web/bass_engine.wasm: $(SRC) $(HDRS) libc/libc.c
 	mkdir -p obj
 	set -e; for f in $(SRC); do \
 	  clang++ --target=wasm32 -std=gnu++14 -ffreestanding -nostdlibinc -isystem libc \

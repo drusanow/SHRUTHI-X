@@ -36,14 +36,14 @@ uint8_t MidiHandler::nrpn_msb_;
 
 midi::MidiStreamParser<MidiHandler> midi_parser;
 
-// Buffers shared with the sample ISR (see audio_io.h). Alignment keeps
-// base + index carry-free so the ISR can address them with one subi.
+// Buffers shared with the sample ISR (see audio_io.h). The buffers sit at
+// aligned addresses, so base + index is carry-free and the ISR can address
+// them with one subi.
 extern "C" {
-uint8_t bass_audio_buf[kAudioRingSize] __attribute__((aligned(128)));
+// bass_audio_buf and bass_midi_buf are at fixed addresses (bass/makefile).
 volatile uint8_t bass_audio_rd;
 volatile uint8_t bass_audio_wr;
 volatile uint8_t bass_num_glitches_;
-uint8_t bass_midi_buf[32] __attribute__((aligned(32)));
 volatile uint8_t bass_midi_rd;
 volatile uint8_t bass_midi_wr;
 uint8_t bass_div_ui = 1;
@@ -115,6 +115,11 @@ void FillAudioBuffer() {
   if (!audio_writable_block()) {
     return;
   }
+  // Samples still queued for playback (the ring holds up to 80 when a block
+  // is due); under one block left means the last blocks overran.
+  uint8_t queued = bass_audio_wr - bass_audio_rd;
+  if (queued >= kAudioRingSize) queued += kAudioRingSize;
+  Engine::set_reverb_shed(queued < kBlock);
   Engine::ProcessBlock();
   vcf_cutoff_out.Write(Engine::cutoff());
   vcf_resonance_out.Write(Engine::resonance());

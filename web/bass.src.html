@@ -140,7 +140,7 @@ td code { white-space: nowrap; }
   <header class="top">
     <div>
       <h1>Shruthi <em>BASS</em></h1>
-      <p class="lede">The new bass firmware for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators, band-limited wavetables, a Shruthi-style modulation matrix, fold and drive, and a dark 8-bit reverb.</p>
+      <p class="lede">The new bass firmware for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators, band-limited wavetables, a Shruthi-style modulation matrix, fold and drive, and a big reverb modelled on the one in Mutable Instruments' Clouds, Rings and Elements.</p>
     </div>
     <div class="chips">
       <span class="chip" id="chip-fw">Loading firmware…</span>
@@ -152,7 +152,7 @@ td code { white-space: nowrap; }
 
   <div class="grid">
     <section class="panel" aria-label="Shruthi front panel">
-      <div class="brand"><b>Shruthi-1 <i>bass</i></b><span>stage 3.1 · Polivoks</span></div>
+      <div class="brand"><b>Shruthi-1 <i>bass</i></b><span>stage 3.2 · Polivoks</span></div>
       <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
 
       <div class="switches" id="switches"></div>
@@ -214,14 +214,20 @@ td code { white-space: nowrap; }
       </section>
 
       <section class="card">
+        <h2>Reverb</h2>
+        <p class="muted">The tank from Mutable Instruments' Clouds, Rings and Elements (Griesinger's topology from the Dattorro paper): four allpass diffusers into one figure-of-eight loop of two allpasses and a long delay per side, about 470 ms around, with two slow LFOs smearing it so the tail never rings. It runs at 3.9 kHz in 2 kB of 8-bit memory, so it is dark by nature.</p>
+        <p class="note">On the <b>fx</b> page: <code>mix</code> is the send (0 turns it off and gives the analog VCA back), <code>dcy</code> the loop gain, from about 2 s to over 10 s of tail, and <code>dmp</code> the lowpass inside the loop. Small rounding errors no longer eat the tail: it fades smoothly and still ends in exact silence.</p>
+      </section>
+
+      <section class="card">
         <h2>CPU budget</h2>
         <p class="muted">Worst 40-sample block in the simulator, out of 20,480 cycles available. Measured on the exact firmware running here.</p>
         <div class="meters">
           <div class="meter"><span class="k">3 saws + sub</span><span class="v">12.4k</span></div>
-          <div class="meter"><span class="k">3 wavetables + fx + reverb</span><span class="v">18.1k</span></div>
-          <div class="meter"><span class="k">same + 8 busy matrix slots</span><span class="v">21.2k peak</span></div>
+          <div class="meter"><span class="k">3 wavetables + fx + reverb</span><span class="v">18.4k</span></div>
+          <div class="meter"><span class="k">same + 8 busy matrix slots</span><span class="v">21.3k peak</span></div>
         </div>
-        <p class="note">The 21.2k figure is a single worst block; averaged over the audio buffer it stays under budget, so it plays without dropouts. One combination still overloads: hard sync above C4 with noise, fold and drive all modulated, reverb and all 8 slots busy at once (the LCD shows <b>!</b>).</p>
+        <p class="note">The 21.3k figure is a single worst block; averaged over the audio buffer it stays under budget, so it plays without dropouts. If a patch ever falls behind, the firmware skips the reverb for a millisecond (the tail holds) rather than drop audio. One combination still overloads: hard sync above C4 with noise, fold and drive all modulated, reverb and all 8 slots busy at once (the LCD shows <b>!</b>).</p>
         <p class="note">How this page runs: the firmware's C++ (engine, oscillators, wavetables, matrix, reverb, editor) is compiled to WebAssembly, with a C twin for each hand-written AVR assembly routine. Fed the same MIDI, it produces the same 8-bit samples as the AVR firmware in the cycle-accurate simulator, sample for sample. It runs on the browser's audio thread at a few percent of one core, so there is nothing to buffer and nothing to stutter.</p>
         <p class="note">The browser stands in for the analog side: a 2-pole low-pass or band-pass for the Polivoks and a VCA, driven by the firmware's own cutoff, resonance and VCA voltages. On hardware the filter will sound rougher and louder.</p>
       </section>
@@ -245,7 +251,7 @@ let factory;
 try { factory = bassEngineFactory(wasmBytes); }
 catch (err) { showError('Could not start the engine: ' + (err && err.message || err)); throw err; }
 const wasmModule = factory.module || null;
-$('chip-fw').textContent = 'BASS stage 3.1 loaded';
+$('chip-fw').textContent = 'BASS stage 3.2 loaded';
 $('chip-fw').classList.add('ok');
 
 function setEngineChip(t, cls) { const c = $('chip-engine'); c.textContent = t; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
@@ -545,6 +551,7 @@ const PRESETS = [
   { name: 'Vocal pad', d: 'formant scan, big dark reverb', p: { osc: [[15, 10, 12, -4, 90], [15, 30, 12, 5, 80], [14, 60, 0, 0, 50]], sub: 0, cutoff: 85, res: 15, fenv: 0, amp: [55, 60, 120, 75], lfo: [[22, 0], [9, 1]], rvb: 80, rvbDecay: 118, rvbDamp: 70, mod: [[0, 5, 50], [1, 1, 1], [7, 14, 30], [4, 18, 8]], name: 'vox pad' } },
   { name: 'Metal pluck', d: 'envelope scans the metal table', p: { osc: [[16, 20, 12, 0, 110], [16, 20, 0, 6, 60], [0, 0, 0, 0, 0]], sub: 30, cutoff: 75, res: 25, fenv: 30, flt: [0, 40, 0, 40], amp: [0, 45, 0, 50], rvb: 65, rvbDecay: 108, rvbDamp: 75, mod: [[2, 6, 40], [4, 14, 40], [4, 18, 20]], name: 'metal' } },
   { name: 'PPG keys', d: 'digital + analog tables, S&H scan', p: { osc: [[18, 44, 12, 0, 100], [13, 70, 0, 5, 70], [0, 0, 0, 0, 0]], sub: 0, cutoff: 90, res: 18, fenv: 20, flt: [0, 50, 40, 40], amp: [0, 70, 60, 55], lfo: [[70, 5], [30, 1]], rvb: 50, rvbDecay: 100, rvbDamp: 80, mod: [[0, 6, 12], [2, 7, 30], [4, 18, 16]], name: 'ppg keys' } },
+  { name: 'Hall bass', d: 'saw + sub into a long, dark hall', p: { osc: [[1, 0, 0, 0, 100], [1, 0, 12, 6, 50], [0, 0, 0, 0, 0]], sub: 80, cutoff: 45, res: 25, fenv: 35, flt: [0, 50, 20, 40], amp: [0, 60, 80, 40], rvb: 75, rvbDecay: 122, rvbDamp: 45, mod: [[4, 14, 20], [4, 18, 16]], name: 'hall' } },
   { name: 'Init', d: 'saw + square + sub', p: {} },
 ];
 

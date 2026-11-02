@@ -83,6 +83,7 @@ int main(int argc, char** argv) {
   unsigned trace_pb = getenv("TRACE_PB") ? strtoul(getenv("TRACE_PB"), 0, 16) >> 1 : 0;
   unsigned trace_rd = getenv("TRACE_RD") ? strtoul(getenv("TRACE_RD"), 0, 16) : 0;
   unsigned trace_buf = getenv("TRACE_BUF") ? strtoul(getenv("TRACE_BUF"), 0, 16) : 0;
+  unsigned trace_shed = getenv("TRACE_SHED") ? strtoul(getenv("TRACE_SHED"), 0, 16) : 0;
   uint8_t trace_last_rd = 0;
   while (avr->cycle < end) {
     // Feed MIDI bytes, paced at the 31250 baud byte time.
@@ -106,7 +107,7 @@ int main(int argc, char** argv) {
     if (st == cpu_Done || st == cpu_Crashed) { fprintf(stderr, "cpu stopped state=%d pc=%04x\n", st, avr->pc); break; }
     uint16_t sp = avr->data[0x5d] | (avr->data[0x5e] << 8);
     if (trace) {
-      if (avr->pc == trace_pb * 2) fputs("B\n", trace);
+      if (avr->pc == trace_pb * 2) fputs(trace_shed && avr->data[trace_shed] ? "BS\n" : "B\n", trace);
       uint8_t r = avr->data[trace_rd];
       while (trace_last_rd != r) { fprintf(trace, "M %02x\n", avr->data[trace_buf + trace_last_rd]); trace_last_rd = (trace_last_rd + 1) & 31; }
     }

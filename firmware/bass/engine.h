@@ -38,6 +38,11 @@ class Engine {
     return (patch_.filter_mode == FILTER_LP ? 4 : 0) | 3;
   }
   static uint8_t gate() { return gate_; }
+  // Overload guard (main.cc): set when playback is less than one block
+  // ahead; the next block then skips the reverb tank (the wet signal holds
+  // for 1 ms) instead of the output dropping samples.
+  static void set_reverb_shed(uint8_t shed) { reverb_shed_ = shed; }
+  static uint8_t reverb_shed_;
 
  private:
   static void UpdateControl();

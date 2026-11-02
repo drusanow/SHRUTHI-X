@@ -9,6 +9,7 @@ extern "C" {
 void bass_init();
 const uint8_t* bass_render();
 void bass_midi(uint8_t);
+void bass_shed(uint8_t);
 uint8_t bass_cutoff();
 uint8_t bass_vca();
 const char* bass_lcd();
@@ -21,7 +22,7 @@ int main(int argc, char** argv) {
     bass_init();
     char l[64];
     while (fgets(l, sizeof l, t)) {
-      if (l[0] == 'B') fwrite(bass_render(), 1, 40, o);
+      if (l[0] == 'B') { bass_shed(l[1] == 'S'); fwrite(bass_render(), 1, 40, o); }
       else if (l[0] == 'M') bass_midi(strtol(l + 2, 0, 16));
     }
     fclose(o);

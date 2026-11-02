@@ -4,21 +4,24 @@
 #ifndef __AVR__
 #include <cstdio>
 #endif
+extern "C" { int8_t bass_reverb_mem[bass::kReverbSize] __attribute__((aligned(256))); }
 namespace bass {
-int8_t Reverb::mem_[kReverbSize] __attribute__((aligned(256)));
 uint8_t Reverb::write_ptr_;
-int8_t Reverb::lp_l_, Reverb::lp_r_, Reverb::fb_r_;
-uint8_t Reverb::decay_, Reverb::damp_;
+int8_t Reverb::lp_1_, Reverb::lp_2_;
+uint8_t Reverb::rt_, Reverb::klp_;
+uint16_t Reverb::lfo_1_, Reverb::lfo_2_;
+uint16_t Reverb::o1_, Reverb::o2_;
 }
-static const uint16_t N = 1200;
+static const uint16_t N = 1800;
 uint8_t result[N];
 int main() {
   uint16_t lcg = 1;
   bass::Reverb::Clear();
   for (uint16_t i = 0; i < N; ++i) {
-    if (i % 300 == 0) bass::Reverb::set_params(128 + (i >> 3), 255 - (i >> 4));
+    if (i % 300 == 0) bass::Reverb::set_params(160 + (i >> 5), 255 - (i >> 4));
     lcg = lcg * 25173 + 13849;
-    int8_t in = i < 400 ? static_cast<int8_t>(lcg >> 8) : (i < 700 ? (i & 32 ? 100 : -100) : 0);
+    int8_t in = i < 400 ? static_cast<int8_t>(lcg >> 8) : (i < 700 ? (i & 32 ? 127 : -128) : (i < 1500 ? 0 : (i < 1600 ? (int8_t)(i * 7) : 0)));
+    if ((i & 3) == 0) bass::Reverb::UpdateLfos();
     result[i] = bass::Reverb::Tick(in);
   }
 #ifdef __AVR__

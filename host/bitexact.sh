@@ -17,14 +17,15 @@ G=$(avr-nm -C $E | awk '/num_glitches_/{print $1}' | sed 's/^0080//')
 PB=$(avr-nm -C $E | awk '/ bass::Engine::ProcessBlock\(\)/{print $1}')
 RD=$(avr-nm $E | awk '/ bass_midi_rd$/{print $1}' | sed 's/^0080//')
 BUF=$(avr-nm $E | awk '/ bass_midi_buf$/{print $1}' | sed 's/^0080//')
-RAWALL=1 TRACE=$T/trace.txt TRACE_PB=$PB TRACE_RD=$RD TRACE_BUF=$BUF RAW=$T/sim.raw \
+SHED=$(avr-nm -C $E | awk '/ bass::Engine::reverb_shed_$/{print $1}' | sed 's/^0080//')
+RAWALL=1 TRACE=$T/trace.txt TRACE_PB=$PB TRACE_RD=$RD TRACE_BUF=$BUF TRACE_SHED=$SHED RAW=$T/sim.raw \
   ./fw_driver $E $FAB $G $SC ${2:-1.3} >/dev/null 2>&1
 $R/host/bass_native --trace $T/trace.txt $T/host.raw
 if [ -f $R/web/bass_engine.wasm ] && command -v node >/dev/null; then
   node $R/host/wasm_replay.mjs $T/trace.txt $T/wasm.raw
   cmp -s $T/host.raw $T/wasm.raw && WASM="wasm = native" || { echo "wasm output differs from native"; exit 1; }
 fi
-python3 - $T/sim.raw $T/host.raw "$(basename $1 .txt)" "$WASM" <<'PY'
+python3 - $T/sim.raw $T/host.raw "$(basename $1 .txt)" "$WASM" "$(grep -c BS $T/trace.txt)" <<'PY'
 import sys
 s = open(sys.argv[1], 'rb').read(); n = open(sys.argv[2], 'rb').read()
 off = s.find(n[:200])
@@ -39,7 +40,7 @@ for b in range(nb):
     else: cur = j - exp
 tail = (len(s) - off) // 40
 ok = missing <= max(0, nb - tail) + 3
-print('%-16s %d blocks, identical to AVR: %d, playback delay from underruns: %d samples. %s' % (sys.argv[3], nb, nb - missing, cur, sys.argv[4]))
+print('%-16s %d blocks, identical to AVR: %d, playback delay from underruns: %d samples, reverb blocks shed: %s. %s' % (sys.argv[3], nb, nb - missing, cur, sys.argv[5], sys.argv[4]))
 sys.exit(0 if ok else 1)
 PY
 rm -rf $T

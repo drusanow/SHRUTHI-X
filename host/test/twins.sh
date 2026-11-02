@@ -12,7 +12,7 @@ AF="-mmcu=atmega644p -Os -w -DF_CPU=20000000 -D__PROG_TYPES_COMPAT__ -fdata-sect
 SHARED="$FW/bass/wavetables.cc $FW/shruthi/oscillator.cc $FW/shruthi/note_stack.cc $FW/shruthi/resources.cc $FW/avrlib/random.cc"
 fail=0
 for t in twin_reverb twin_engine; do
-  extra=""; [ $t = twin_engine ] && extra="$SHARED"
+  extra="$FW/shruthi/resources.cc"; [ $t = twin_engine ] && extra="$SHARED"
   avr-g++ $AF -I$FW -o $t.elf $t.cc $extra
   g++ -DBASS_BUILD -I ../shim -I $FW -O2 -fwrapv -w -o $t.host $t.cc $extra
   addr=$(avr-nm $t.elf | awk '/ result$/{print $1}' | sed 's/^0080//')

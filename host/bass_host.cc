@@ -10,12 +10,16 @@
 #include "bass/editor.h"
 #include "bass/engine.h"
 #include "bass/midi_handler.h"
+#include "bass/reverb.h"
 #include "shruthi/display.h"
 
 using namespace bass;
 
 extern "C" {
 uint8_t bass_audio_buf[kAudioRingSize];
+// On the AVR these sit at fixed addresses (bass/makefile).
+int8_t bass_reverb_mem[bass::kReverbSize];
+uint8_t bass_shaper[2][256];
 volatile uint8_t bass_audio_rd;
 volatile uint8_t bass_audio_wr;
 volatile uint8_t bass_num_glitches_;
@@ -77,6 +81,7 @@ EXPORT const uint8_t* bass_render() {
   return host_out;
 }
 
+EXPORT void bass_shed(uint8_t on) { Engine::set_reverb_shed(on); }
 EXPORT uint8_t bass_cutoff() { return Engine::cutoff(); }
 EXPORT uint8_t bass_resonance() { return Engine::resonance(); }
 EXPORT uint8_t bass_vca() { return Engine::vca(); }
