@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Generate the Shruthi BASS wavetables (firmware/bass/wavetables.{h,cc}).
+"""Generate the SHRUTHI X wavetables (firmware/bass/wavetables.{h,cc}).
 
-Each table has 16 frames of 128 samples (+1 guard sample for interpolation),
-stored at 3 mip levels band-limited to 64 / 21 / 7 harmonics. The oscillator
+Each table has 16 frames stored at 3 mip levels band-limited to 64 / 21 / 7
+harmonics, with 128 / 64 / 32 samples per frame (+1 guard sample for
+interpolation): enough for exact band-limiting of each mip, and 41% less
+flash than 128 samples everywhere. The oscillator
 picks the mip from the note so nothing aliases up to ~A7:
   mip 0 (64 harmonics): notes < 64   (f <= 330 Hz: 64 * 330 = 21 kHz, at the
                                        edge of Nyquist; the top partials are tiny)
@@ -18,7 +20,7 @@ import os
 import numpy as np
 
 N = 2048          # design resolution
-SIZE = 128        # stored samples per frame
+SIZES = (128, 64, 32)  # stored samples per frame, per mip
 FRAMES = 16
 MIPS = (64, 21, 7)
 OUT_DIR = os.path.join(os.path.dirname(__file__), '..', 'firmware', 'bass')
@@ -125,6 +127,71 @@ def table_fold():
     return frames
 
 
+def table_sync():
+    # Hard-sync sweep: a saw slave restarted by the master every cycle, the
+    # slave/master ratio rising exponentially from 1 to 6.5. The sync-lead
+    # scream when scanned by an envelope.
+    frames = []
+    for k in range(FRAMES):
+        r = 6.5 ** (k / (FRAMES - 1))
+        slave = (r * t) % 1.0
+        # A short fade at the reset tames the click of the restart a little.
+        x = 1.0 - 2.0 * slave
+        fade = np.clip(t * N / 24.0, 0, 1) * np.clip((1 - t) * N / 24.0, 0, 1)
+        frames.append(x * (0.35 + 0.65 * fade))
+    return frames
+
+
+def table_reso():
+    # Saw through a resonant 2-pole low-pass, cutoff sweeping from the 2nd
+    # to the 40th harmonic (TB/CZ-style resonant lead).
+    n = np.arange(1, 65)
+    frames = []
+    for k in range(FRAMES):
+        fc = 2.0 * (20.0 ** (k / (FRAMES - 1)))
+        q = 5.0
+        w = n / fc
+        h = 1.0 / np.sqrt((1 - w ** 2) ** 2 + (w / q) ** 2)
+        frames.append(from_partials((1.0 / n) * h))
+    return frames
+
+
+def table_strings():
+    # Ensemble / string pad: from a soft, flute-like tone to a bright bowed
+    # string, with two fixed body resonances (formants) so the brighter
+    # frames keep a woody character instead of a raw saw.
+    n = np.arange(1, 65)
+    f0 = 196.0
+    body = (1.0 + 1.4 / (1 + ((n * f0 - 520.0) / 160.0) ** 2) +
+            1.0 / (1 + ((n * f0 - 2700.0) / 700.0) ** 2))
+    frames = []
+    for k in range(FRAMES):
+        a = k / (FRAMES - 1)
+        slope = 2.2 - 1.3 * a          # 1/n^2.2 (soft) .. 1/n^0.9 (bright)
+        amps = body / n ** slope
+        # gentle odd/even balance change for movement across the scan
+        amps = amps * np.where(n % 2 == 0, 0.7 + 0.3 * a, 1.0)
+        frames.append(from_partials(amps))
+    return frames
+
+
+def table_glass():
+    # Glassy, bell-like pad: sparse upper partials (squares and near-squares
+    # of the fundamental, like a struck bar) whose balance climbs across the
+    # scan over a steady fundamental.
+    partials = [1, 3, 4, 7, 9, 12, 16, 20, 25, 31, 36, 42, 49, 56]
+    frames = []
+    for k in range(FRAMES):
+        a = k / (FRAMES - 1)
+        amps = np.zeros(64)
+        amps[0] = 1.0
+        for j, p in enumerate(partials[1:], start=1):
+            centre = 1 + a * (len(partials) - 2)
+            amps[p - 1] = 0.75 * np.exp(-((j - centre) / 2.2) ** 2) / (1 + 0.04 * j)
+        frames.append(from_partials(amps))
+    return frames
+
+
 def table_digital():
     # PPG-ish: stepped/bit-reduced waves and sparse random spectra, phase
     # coherent so neighbouring frames crossfade without cancelling.
@@ -156,19 +223,24 @@ TABLES = [
     ('metal', table_metal),
     ('fold', table_fold),
     ('digital', table_digital),
+    # SHRUTHI X 1.0: leads and pads
+    ('sync', table_sync),
+    ('reso', table_reso),
+    ('strings', table_strings),
+    ('glass', table_glass),
 ]
 
 # ---- band-limiting and quantization ----------------------------------------
 
 
-def band_limit(x, harmonics):
+def band_limit(x, harmonics, size):
     spec = np.fft.rfft(x)
     spec[0] = 0  # no DC
     spec[harmonics + 1:] = 0
-    # Resynthesize at SIZE samples (exact for harmonics < SIZE / 2).
-    small = np.zeros(SIZE // 2 + 1, dtype=complex)
+    # Resynthesize at `size` samples (exact for harmonics < size / 2).
+    small = np.zeros(size // 2 + 1, dtype=complex)
     small[:harmonics + 1] = spec[:harmonics + 1]
-    return np.fft.irfft(small, SIZE) * (SIZE / N)
+    return np.fft.irfft(small, size) * (size / N)
 
 
 def quantize(x):
@@ -182,10 +254,10 @@ def build():
         assert len(frames) == FRAMES, name
         mips = [[None] * FRAMES for _ in MIPS]
         for f, x in enumerate(frames):
-            full = band_limit(np.asarray(x, dtype=float), MIPS[0])
+            full = band_limit(np.asarray(x, dtype=float), MIPS[0], SIZES[0])
             gain = 1.0 / max(1e-9, np.abs(full).max())
             for m, h in enumerate(MIPS):
-                y = band_limit(np.asarray(x, dtype=float), h) * gain
+                y = band_limit(np.asarray(x, dtype=float), h, SIZES[m]) * gain
                 y = np.clip(y, -1, 1)
                 q = quantize(y)
                 mips[m][f] = list(q) + [q[0]]  # guard sample
@@ -195,9 +267,9 @@ def build():
 
 def write(data):
     n = len(data)
-    frame_bytes = SIZE + 1
-    mip_bytes = FRAMES * frame_bytes
-    table_bytes = len(MIPS) * mip_bytes
+    frame_bytes = [sz + 1 for sz in SIZES]
+    mip_offset = [sum(FRAMES * fb for fb in frame_bytes[:m]) for m in range(len(SIZES))]
+    table_bytes = sum(FRAMES * fb for fb in frame_bytes)
     h = f"""// Generated by tools/bass_wavetables.py -- do not edit.
 #ifndef BASS_WAVETABLES_H_
 #define BASS_WAVETABLES_H_
@@ -210,8 +282,10 @@ namespace bass {{
 static const uint8_t kNumWavetables = {n};
 static const uint8_t kWavetableFrames = {FRAMES};
 static const uint8_t kWavetableMips = {len(MIPS)};
-static const uint16_t kWavetableFrameBytes = {frame_bytes};
-static const uint16_t kWavetableMipBytes = {mip_bytes};
+// Mip m: frames of (128 >> m) samples + 1 guard, at byte offset
+// kWavetableMipOffset[m] in the table.
+static const uint16_t kWavetableMip1Offset = {mip_offset[1]};
+static const uint16_t kWavetableMip2Offset = {mip_offset[2]};
 static const uint16_t kWavetableBytes = {table_bytes};
 // Note thresholds for mip 1 and mip 2.
 static const uint8_t kWavetableMip1Note = 64;
@@ -241,7 +315,7 @@ extern const prog_uint8_t* const wavetable_ptr[] PROGMEM;
         fh.write(h)
     with open(os.path.join(OUT_DIR, 'wavetables.cc'), 'w') as fh:
         fh.write("\n".join(lines))
-    print(f"{n} tables x {len(MIPS)} mips x {FRAMES} frames x {frame_bytes} B = {n * table_bytes} bytes")
+    print(f"{n} tables x {table_bytes} B = {n * table_bytes} bytes")
 
 
 if __name__ == '__main__':

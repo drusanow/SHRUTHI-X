@@ -8,6 +8,7 @@ B- bass, L- lead, P- pad, D- drums / percussion.
 Enumerations (see firmware/bass/patch.h, engine.cc):
   shapes  0 off 1 saw 2 sqr 3 tri 4 csaw 5 mrph 6 ssaw 7 ssqr 8 sfld 9 3saw
           10 fm 11 czrs 12 vosm 13 wanl 14 whrm 15 wvoc 16 wmtl 17 wfld 18 wdig
+          19 wsyn 20 wres 21 wstr 22 wgls
   sources 0 lfo1 1 lfo2 2 envf 3 enva 4 velo 5 note 6 whl 7 aft 8 bend 9 rand
           10 nois 11 ofs
   dests   0 off 1 pit 2 pt1 3 pt2 4 pt3 5 prm 6 pr1 7 pr2 8 pr3 9 lv1 10 lv2
@@ -108,6 +109,15 @@ PRESETS = [
         osc=[[2, 40, 0, 0, 100], [2, 40, 0, 8, 80], OFF], sub=0, cutoff=85,
         res=15, fenv=10, amp=[0, 60, 110, 25], glide=20, legato=1,
         lfo=[[40, 0], [72, 1]], mod=[[0, 6, 30], [0, 7, -30], [1, 1, 1], [4, 18, 16]])),
+    ('L-Reso', 'resonant-sweep table opened by the envelope', dict(
+        osc=[[20, 15, 0, 0, 100], [20, 15, 0, 7, 80], OFF], sub=0, cutoff=100,
+        res=10, fenv=10, flt=[0, 55, 30, 40], amp=[0, 60, 110, 30], glide=20,
+        legato=1, lfo=[[70, 1], [30, 1]],
+        mod=[[2, 5, 50], [6, 5, 30], [0, 1, 1], [4, 18, 16]])),
+    ('L-SyncWT', 'sync-sweep table: aftertouch and LFO tear it open', dict(
+        osc=[[19, 30, 0, 0, 105], [1, 0, -12, 4, 60], OFF], sub=0, cutoff=95,
+        res=20, fenv=10, amp=[0, 60, 110, 30], drive=30, lfo=[[35, 0], [70, 1]],
+        mod=[[7, 6, 50], [0, 6, 20], [1, 1, 1], [4, 18, 16]])),
     # ---- Pad ----
     ('P-VoxPad', 'formant scan, big dark reverb', dict(
         osc=[[15, 10, 12, -4, 90], [15, 30, 12, 5, 80], [14, 60, 0, 0, 50]],
@@ -140,6 +150,16 @@ PRESETS = [
         osc=[[1, 0, 0, -6, 90], [1, 0, 0, 6, 90], [1, 0, 12, 0, 40]], sub=0,
         cutoff=25, res=70, fenv=50, flt=[90, 100, 40, 90], amp=[50, 60, 115, 80],
         rvb=60, rvbDecay=112, rvbDamp=60, mod=[[4, 18, 8], [0, 15, 10]])),
+    ('P-String', 'string-ensemble table, three detuned voices', dict(
+        osc=[[21, 60, 0, -7, 90], [21, 70, 0, 8, 85], [21, 30, -12, 0, 45]],
+        sub=0, cutoff=80, res=10, fenv=0, amp=[70, 60, 120, 85],
+        lfo=[[14, 1], [24, 0]], rvb=85, rvbDecay=118, rvbDamp=55,
+        mod=[[0, 5, 25], [1, 1, 1], [4, 18, 8]])),
+    ('P-Crystl', 'glass table drifting over a triangle, huge tail', dict(
+        osc=[[22, 30, 12, 0, 90], [3, 0, 0, 0, 60], [22, 60, 19, 5, 35]],
+        sub=0, cutoff=95, res=10, fenv=0, amp=[50, 70, 110, 95],
+        lfo=[[10, 1], [6, 0]], rvb=95, rvbDecay=122, rvbDamp=40,
+        mod=[[0, 6, 40], [1, 8, 30], [4, 18, 8]])),
     # ---- Drums / percussion ----
     ('D-Kick', 'triangle with a fast pitch drop, tube grit', dict(
         osc=[[3, 0, 0, 0, 120], OFF, OFF], sub=0, cutoff=50, res=0, fenv=20,

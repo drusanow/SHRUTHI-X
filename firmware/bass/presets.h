@@ -9,7 +9,7 @@
 
 namespace bass {
 
-static const uint8_t kNumPresets = 30;
+static const uint8_t kNumPresets = 34;
 extern const prog_uint8_t preset_data[kNumPresets][kPatchSize] PROGMEM;
 
 }  // namespace bass

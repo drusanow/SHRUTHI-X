@@ -7,12 +7,14 @@
 
 namespace bass {
 
-static const uint8_t kNumWavetables = 6;
+static const uint8_t kNumWavetables = 10;
 static const uint8_t kWavetableFrames = 16;
 static const uint8_t kWavetableMips = 3;
-static const uint16_t kWavetableFrameBytes = 129;
-static const uint16_t kWavetableMipBytes = 2064;
-static const uint16_t kWavetableBytes = 6192;
+// Mip m: frames of (128 >> m) samples + 1 guard, at byte offset
+// kWavetableMipOffset[m] in the table.
+static const uint16_t kWavetableMip1Offset = 2064;
+static const uint16_t kWavetableMip2Offset = 3104;
+static const uint16_t kWavetableBytes = 3632;
 // Note thresholds for mip 1 and mip 2.
 static const uint8_t kWavetableMip1Note = 64;
 static const uint8_t kWavetableMip2Note = 80;

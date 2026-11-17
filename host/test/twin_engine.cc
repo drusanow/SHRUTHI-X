@@ -14,7 +14,7 @@ uint8_t bass_shaper[2][256] __attribute__((aligned(256)));
 volatile uint8_t bass_midi_rd, bass_midi_wr;
 }
 using namespace bass;
-static const uint16_t N = 1800;
+static const uint16_t N = 2100;
 uint8_t result[N];
 static uint16_t lcg = 7;
 static uint8_t R() { lcg = lcg * 25173 + 13849; return lcg >> 8; }
@@ -50,6 +50,19 @@ int main() {
     for (uint8_t i = 0; i < 80; ++i) a[i] = rep == 0 && i < 4 ? 0 : R();
     RingMod(a);
     for (uint8_t i = 40; i < 80; i += 2) result[k++] = a[i];
+  }
+  // Wavetable oscillator: every mip size (notes 40 / 70 / 90), on frame
+  // boundaries and crossfading, old and new tables.
+  {
+    static const uint8_t tables[3] = { 0, 6, kNumWavetables - 1 };
+    static const uint8_t notes[3] = { 40, 70, 90 };
+    static const uint8_t positions[3] = { 0, 37, 127 };
+    uint8_t o2[40];
+    for (uint8_t ti = 0; ti < 3; ++ti) for (uint8_t ni = 0; ni < 3; ++ni) for (uint8_t pi = 0; pi < 3; ++pi) {
+      WavetableState st = { R(), R(), R() };
+      RenderWavetable(tables[ti], positions[pi], notes[ni], R(), R(), 3 + ni * 9, &st, o2);
+      for (uint8_t i = 0; i < 40; i += 5) result[k++] = o2[i];
+    }
   }
   result[N - 2] = k >> 8; result[N - 1] = k;
 #ifdef __AVR__

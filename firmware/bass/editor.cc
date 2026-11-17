@@ -101,58 +101,65 @@ static const PageDef pages[kNumPages] PROGMEM = {
 };
 
 // ---- Custom characters (CGRAM), defined once at power-on -------------
-// Printed as codes 8..15 (code 0 would end the string).
-static const uint8_t kChrUpper = 8;    // upper half block
-static const uint8_t kChrLower = 9;    // lower half block
-static const uint8_t kChrBar1 = 10;    // 10..13: 1..4 columns lit (wipe)
-static const uint8_t kChrBackslash = 14;
-static const uint8_t kChrSlash = 15;
-static const uint8_t kChrFull = 0xff;  // built into the HD44780 ROM
-
-static const prog_uint8_t glyphs[8 * 8] PROGMEM = {
-  0x1f, 0x1f, 0x1f, 0x1f, 0x00, 0x00, 0x00, 0x00,  // upper half
-  0x00, 0x00, 0x00, 0x00, 0x1f, 0x1f, 0x1f, 0x1f,  // lower half
-  0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10,  // bar, 1 column
-  0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18,  // 2
-  0x1c, 0x1c, 0x1c, 0x1c, 0x1c, 0x1c, 0x1c, 0x1c,  // 3
-  0x1e, 0x1e, 0x1e, 0x1e, 0x1e, 0x1e, 0x1e, 0x1e,  // 4
-  0x18, 0x1c, 0x0c, 0x0e, 0x06, 0x07, 0x03, 0x03,  // diagonal top-left -> bottom-right
-  0x03, 0x07, 0x06, 0x0e, 0x0c, 0x1c, 0x18, 0x18,  // diagonal top-right -> bottom-left
+// A 2-row big font in the style of the classic HD44780 big fonts: letters
+// 3 cells wide (M, V 4; X 2) built from 8 custom segments plus the ROM full
+// block. Rounded top corners, bars for the top, bottom and middle strokes,
+// and two diagonals so that M, N, V, K and X read as letters. Printed as
+// codes 8..15 (code 0 would end the string).
+enum BigSegment {
+  _S = ' ',
+  FB = 0xff,  // full block (HD44780 ROM)
+  LT = 8,     // rounded top-left corner
+  UB,         // upper bar
+  RT,         // rounded top-right corner
+  LB,         // lower bar
+  UM,         // upper bar + top half of the middle bar
+  LM,         // bottom half of the middle bar + lower bar
+  DL,         // diagonal, top-left to bottom-right
+  DR,         // diagonal, top-right to bottom-left
 };
 
-// ---- Big font: 4 pixel rows, 3-5 columns, drawn with half blocks ------
+static const prog_uint8_t glyphs[8 * 8] PROGMEM = {
+  0x07, 0x0f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f,  // LT
+  0x1f, 0x1f, 0x1f, 0x00, 0x00, 0x00, 0x00, 0x00,  // UB
+  0x1c, 0x1e, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f,  // RT
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x1f, 0x1f,  // LB
+  0x1f, 0x1f, 0x1f, 0x00, 0x00, 0x00, 0x1f, 0x1f,  // UM
+  0x1f, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x1f, 0x1f,  // LM
+  0x18, 0x1c, 0x1c, 0x0e, 0x0e, 0x07, 0x07, 0x03,  // DL
+  0x03, 0x07, 0x07, 0x0e, 0x0e, 0x1c, 0x1c, 0x18,  // DR
+};
+
 struct BigGlyph {
   char c;
   uint8_t width;
-  uint8_t rows[4];  // bit (width - 1) = leftmost column
+  uint8_t top[5];
+  uint8_t bottom[5];
 };
 
-#define B3(a, b, c, d) 3, { 0b##a, 0b##b, 0b##c, 0b##d }
-#define B4(a, b, c, d) 4, { 0b##a, 0b##b, 0b##c, 0b##d }
-#define B5(a, b, c, d) 5, { 0b##a, 0b##b, 0b##c, 0b##d }
 static const BigGlyph big_font[] PROGMEM = {
-  { 'A', B3(010, 101, 111, 101) },
-  { 'B', B3(110, 111, 101, 111) },
-  { 'C', B3(111, 100, 100, 111) },
-  { 'D', B3(110, 101, 101, 110) },
-  { 'E', B3(111, 110, 100, 111) },
-  { 'F', B3(111, 110, 100, 100) },
-  { 'H', B3(101, 111, 101, 101) },
-  { 'I', B3(111, 010, 010, 111) },
-  { 'K', B3(101, 110, 101, 101) },
-  { 'L', B3(100, 100, 100, 111) },
-  { 'M', B5(10001, 11011, 10101, 10001) },
-  { 'N', B4(1001, 1101, 1011, 1001) },
-  { 'O', B3(111, 101, 101, 111) },
-  { 'P', B3(111, 101, 111, 100) },
-  { 'R', B3(111, 101, 110, 101) },
-  { 'S', B3(011, 100, 001, 110) },
-  { 'T', B3(111, 010, 010, 010) },
-  { 'V', B3(101, 101, 101, 010) },
-  { 'X', B3(101, 010, 010, 101) },
-  { '1', B3(010, 110, 010, 111) },
-  { '2', B3(110, 001, 010, 111) },
-  { '3', B3(111, 011, 001, 111) },
+  { 'A', 3, { LT, UM, RT }, { FB, _S, FB } },
+  { 'B', 3, { FB, UM, DL }, { FB, LM, DR } },
+  { 'C', 3, { LT, UB, UB }, { FB, LB, LB } },
+  { 'D', 3, { FB, UB, RT }, { FB, LB, FB } },
+  { 'E', 3, { FB, UM, UM }, { FB, LM, LM } },
+  { 'F', 3, { FB, UM, UM }, { FB, _S, _S } },
+  { 'H', 3, { FB, LB, FB }, { FB, UB, FB } },
+  { 'I', 3, { UB, FB, UB }, { LB, FB, LB } },
+  { 'K', 3, { FB, LB, DR }, { FB, UB, DL } },
+  { 'L', 3, { FB, _S, _S }, { FB, LB, LB } },
+  { 'M', 4, { FB, DL, DR, FB }, { FB, _S, _S, FB } },
+  { 'N', 3, { FB, DL, FB }, { FB, _S, FB } },
+  { 'O', 3, { LT, UB, RT }, { FB, LB, FB } },
+  { 'P', 3, { FB, UM, RT }, { FB, _S, _S } },
+  { 'R', 3, { FB, UM, RT }, { FB, _S, DL } },
+  { 'S', 3, { LT, UM, UM }, { LM, LM, FB } },
+  { 'T', 3, { UB, FB, UB }, { _S, FB, _S } },
+  { 'V', 4, { DL, _S, _S, DR }, { _S, DL, DR, _S } },
+  { 'X', 2, { DL, DR }, { DR, DL } },
+  { '1', 3, { UB, FB, _S }, { LB, FB, LB } },
+  { '2', 3, { UM, UM, RT }, { LT, LM, LM } },
+  { '3', 3, { UM, UM, RT }, { LM, LM, FB } },
 };
 static const uint8_t kNumBigGlyphs = sizeof(big_font) / sizeof(BigGlyph);
 
@@ -174,16 +181,9 @@ static void DrawBig(const char* text, char* top, char* bottom) {
   for (uint8_t i = 0; i < n; ++i) {
     const BigGlyph* g = &big_font[idx[i]];
     uint8_t w = pgm_read_byte(&g->width);
-    uint8_t r[4];
-    for (uint8_t k = 0; k < 4; ++k) r[k] = pgm_read_byte(&g->rows[k]);
     for (uint8_t x = 0; x < w && col < 16; ++x, ++col) {
-      uint8_t bit = 1 << (w - 1 - x);
-      for (uint8_t line = 0; line < 2; ++line) {
-        bool hi = r[line * 2] & bit;
-        bool lo = r[line * 2 + 1] & bit;
-        (line ? bottom : top)[col] =
-            hi ? (lo ? kChrFull : kChrUpper) : (lo ? kChrLower : ' ');
-      }
+      top[col] = pgm_read_byte(&g->top[x]);
+      bottom[col] = pgm_read_byte(&g->bottom[x]);
     }
     ++col;  // gap
   }
@@ -194,6 +194,8 @@ static const prog_char shape_names[kNumShapes][5] PROGMEM = {
   "fm", "czrs", "vosm",
   // wavetables
   "wanl", "whrm", "wvoc", "wmtl", "wfld", "wdig",
+  // SHRUTHI X 1.1: sync sweep, resonant sweep, strings, glass
+  "wsyn", "wres", "wstr", "wgls",
 };
 static const prog_char sub_names[6][5] PROGMEM = {
   "sq1", "tr1", "pl1", "sq2", "tr2", "pl2",
@@ -434,34 +436,33 @@ void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
   if (negative && pos) out[pos - 1] = '-';
 }
 
-// Splash: "SHRUTHI X v1.0". A bar wipes across the screen and back,
-// revealing the name; then the big X (diagonal glyphs) flashes.
+// Splash: "SHRUTHI X v1.1". A block wipe crosses the screen and returns,
+// revealing the name; then the big X flashes.
 /* static */
 void Editor::RefreshSplash() {
   char line[2][17];
-  memcpy_P(line[0], PSTR("   SHRUTHI      "), 17);
-  memcpy_P(line[1], PSTR("     v1.0       "), 17);
-  // Big X over columns 11-12 of both rows.
+  memcpy_P(line[0], PSTR("  SHRUTHI       "), 17);
+  memcpy_P(line[1], PSTR("    v1.1        "), 17);
   uint8_t f = splash_frame_;
   bool show_x = f < 32 || f >= 56 || ((f - 32) & 4);
   if (show_x) {
-    line[0][11] = kChrBackslash;
-    line[0][12] = kChrSlash;
-    line[1][11] = kChrSlash;
-    line[1][12] = kChrBackslash;
+    // DrawBig centres the (2-cell) X on columns 7-8; place it at 11-12.
+    char top[17], bottom[17];
+    DrawBig("X", top, bottom);
+    for (uint8_t c = 0; c < 2; ++c) {
+      line[0][11 + c] = top[7 + c];
+      line[1][11 + c] = bottom[7 + c];
+    }
   }
   if (f < 16) {
-    // Wipe in: a bar grows from the left, 5 pixels per frame.
-    uint8_t px = (f + 1) * 5;
+    // Wipe in: one column of full blocks per frame from the left.
     for (uint8_t c = 0; c < 16; ++c) {
-      uint8_t lit = px > c * 5 ? px - c * 5 : 0;
-      char ch = lit >= 5 ? kChrFull : (lit ? kChrBar1 + lit - 1 : ' ');
-      line[0][c] = line[1][c] = ch;
+      line[0][c] = line[1][c] = c <= f ? static_cast<char>(FB) : ' ';
     }
   } else if (f < 32) {
     // Wipe out from the left, revealing the name.
     for (uint8_t c = f - 16; c < 16; ++c) {
-      line[0][c] = line[1][c] = kChrFull;
+      line[0][c] = line[1][c] = static_cast<char>(FB);
     }
   }
   line[0][16] = line[1][16] = '\0';

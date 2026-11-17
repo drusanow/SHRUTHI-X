@@ -85,6 +85,16 @@
   "cat": "L"
  },
  {
+  "name": "L-Reso",
+  "d": "resonant-sweep table opened by the envelope",
+  "cat": "L"
+ },
+ {
+  "name": "L-SyncWT",
+  "d": "sync-sweep table: aftertouch and LFO tear it open",
+  "cat": "L"
+ },
+ {
   "name": "P-VoxPad",
   "d": "formant scan, big dark reverb",
   "cat": "P"
@@ -117,6 +127,16 @@
  {
   "name": "P-Sweep",
   "d": "slow resonant filter envelope over saws",
+  "cat": "P"
+ },
+ {
+  "name": "P-String",
+  "d": "string-ensemble table, three detuned voices",
+  "cat": "P"
+ },
+ {
+  "name": "P-Crystl",
+  "d": "glass table drifting over a triangle, huge tail",
   "cat": "P"
  },
  {

@@ -5,11 +5,12 @@
 
 #include "avrlib/base.h"
 #include "bass/patch.h"
+#include "bass/wavetables.h"
 
 namespace bass {
 
 static const uint8_t kFirstWavetableShape = 13;
-static const uint8_t kNumShapes = kFirstWavetableShape + 6;
+static const uint8_t kNumShapes = kFirstWavetableShape + kNumWavetables;
 
 class Engine {
  public:
