@@ -2,6 +2,8 @@
 // SatAddOut, RenderSub, shaper): engine.cc compiled into this TU so its
 // file-static functions are reachable. Same bytes on AVR and host.
 #include "bass/engine.cc"
+// Settings at their defaults (bass/storage.cc is not linked here).
+namespace bass { Settings settings = { 0, MIDI_OUT_OFF, 1, 2, 0, 0, 0 }; }
 #ifndef __AVR__
 #include <cstdio>
 #endif

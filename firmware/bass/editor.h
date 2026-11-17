@@ -2,11 +2,15 @@
 //
 // Six buttons = six page groups; pressing a button again steps through the
 // pages of its group, and each page announces itself with its name drawn
-// full screen. The four pots always edit the four parameters shown on
-// screen. The encoder nudges the focused parameter (the last pot moved);
-// click moves the focus, long press reloads the init patch. The LOAD page
-// browses the factory presets (pot or encoder to choose, click to load).
-// At power-on a short splash animation shows the name and version.
+// full screen. The LEDs above the buttons follow YAM: the button's LED (or
+// LEDs) light for its pages, and where a button has two LEDs they tell its
+// pages apart (OSC1 left, OSC2 right, OSC3 both). The four pots always edit
+// the four parameters shown on screen. The encoder nudges the focused
+// parameter (the last pot moved); click moves the focus, long press reloads
+// the init patch. The load/save button holds LOAD (factory presets and user
+// slots), SAVE (store the current sound in a user slot, with its name) and
+// the MIDI and SET settings pages. At power-on a short splash animation
+// shows the name and version.
 
 #ifndef BASS_EDITOR_H_
 #define BASS_EDITOR_H_
@@ -31,16 +35,25 @@ enum ParamType {
   PT_DIRT,
   PT_BITS,
   PT_PRESET,
+  PT_CHANNEL,
+  PT_MIDI_OUT,
+  PT_POT_MODE,
+  PT_NONE,
 };
 
-// Offsets >= 0xf0 are not patch bytes: they address the modulation slot
-// selected on the matrix page (source / destination / amount), or the slot
-// selector itself.
+// Offsets >= 0xe0 are not patch bytes: settings (0xe0 + byte of Settings),
+// the modulation slot selected on the matrix page (source / destination /
+// amount) and the slot selector itself, the LOAD page's selection, and the
+// SAVE page's slot, name cursor and character.
+static const uint8_t kOfsSettings = 0xe0;
 static const uint8_t kOfsModSource = 0xf0;
 static const uint8_t kOfsModDestination = 0xf1;
 static const uint8_t kOfsModAmount = 0xf2;
+static const uint8_t kOfsSaveSlot = 0xfb;
+static const uint8_t kOfsCursor = 0xfc;
+static const uint8_t kOfsChar = 0xfd;
+static const uint8_t kOfsPreset = 0xfe;   // LOAD page: program selection
 static const uint8_t kOfsModSlot = 0xff;
-static const uint8_t kOfsPreset = 0xfe;   // LOAD page: preset selection
 
 struct ParamDef {
   uint8_t offset;
@@ -52,7 +65,8 @@ struct ParamDef {
 
 struct PageDef {
   uint8_t group;
-  char name[8];
+  uint8_t leds;
+  char name[5];
   ParamDef params[4];
 };
 
@@ -71,6 +85,8 @@ class Editor {
   // A preset was loaded from outside the panel (MIDI program change).
   static void PresetLoaded(uint8_t index) {
     preset_ = loaded_preset_ = index;
+    saved_ = false;
+    pot_snapped_ = 0;
     dirty_ = true;
   }
 
@@ -83,7 +99,14 @@ class Editor {
   static void RefreshSplash();
   static void RefreshBigName();
   static void RefreshLoadPage();
+  static void RefreshSavePage();
   static void EndSplash();
+  static uint8_t save_slot_;
+  static uint8_t cursor_;
+  static uint8_t blink_;
+  static bool saved_;
+  static uint8_t pot_snapped_;
+  static int8_t pot_last_[4];
   static uint8_t slot_;
   static uint8_t preset_;
   static uint8_t loaded_preset_;

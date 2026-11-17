@@ -8,13 +8,16 @@
 #include "bass/editor.h"
 #include "bass/engine.h"
 #include "bass/presets.h"
+#include "bass/storage.h"
 #include "midi/midi.h"
 
 namespace bass {
 
-// MIDI: omni, mono. Notes, pitch bend, all-notes-off, and NRPN (CC99=0,
-// CC98=patch byte offset, CC6=1 for values >127, CC38=value) for remote
-// editing, as in YAM.
+// MIDI: mono, on the channel set on the MIDI page (or omni). Notes, pitch
+// bend, all-notes-off, program change (factory presets, then user slots),
+// and NRPN (CC99=0, CC98=patch byte offset, CC6=1 for values >127,
+// CC38=value) for remote editing, as in YAM. Soft thru is done byte by byte
+// in the receive interrupt (main.cc).
 struct MidiHandler : public midi::MidiDevice {
   static uint8_t nrpn_offset_;
   static uint8_t nrpn_msb_;
@@ -32,10 +35,12 @@ struct MidiHandler : public midi::MidiDevice {
     Engine::PitchBend(value);
   }
   static void AllNotesOff(uint8_t channel) { Engine::AllNotesOff(); }
-  // Program change n loads factory preset n (bass/presets.cc).
+  static uint8_t CheckChannel(uint8_t channel) {
+    return !settings.channel || channel == settings.channel - 1;
+  }
+  // Program change n: factory presets 0..33, then user slots.
   static void ProgramChange(uint8_t channel, uint8_t program) {
-    if (program < kNumPresets) {
-      Engine::LoadPreset(program);
+    if (settings.program_rx && Storage::LoadProgram(program)) {
       Editor::PresetLoaded(program);
     }
   }

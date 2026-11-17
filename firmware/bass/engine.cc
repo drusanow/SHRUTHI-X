@@ -1,6 +1,7 @@
 // SHRUTHI X firmware: mono voice engine.
 
 #include "bass/engine.h"
+#include "bass/storage.h"
 
 #include <string.h>
 
@@ -247,8 +248,11 @@ void Engine::LoadPreset(uint8_t index) {
 
 /* static */
 void Engine::PitchBend(uint16_t value) {
-  // ±2 semitones, and a bipolar modulation source.
-  pitch_bend_ = (static_cast<int16_t>(value) - 8192) >> 5;
+  // ±bend range (settings, default 2 semitones; 128 units per semitone),
+  // and a bipolar modulation source.
+  pitch_bend_ = static_cast<int16_t>(
+      (static_cast<int32_t>(static_cast<int16_t>(value) - 8192) *
+       settings.bend_range) >> 6);
   bend_ = (static_cast<int16_t>(value) - 8192) >> 6;
 }
 
@@ -497,7 +501,8 @@ static void XorMod(uint8_t* a) {
 void Engine::RenderOscillators() {
   // Pitch modulation: full scale (+-16k) = +-16 semitones.
   int16_t base = pitch_value_ + pitch_bend_ + pitch_env_value_ +
-      (mod_[DST_PITCH] >> 3);
+      (mod_[DST_PITCH] >> 3) + settings.tune +
+      static_cast<int16_t>(settings.octave) * (12 << 7);
   const uint8_t op = patch_.osc_operator < OP_LAST ? patch_.osc_operator : OP_SUM;
   const uint8_t sync3 = patch_.osc3_sync < SYNC3_LAST ? patch_.osc3_sync : SYNC3_OFF;
   // Osc 1 runs as master / modulator whenever osc 2 or 3 uses it, even at

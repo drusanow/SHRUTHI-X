@@ -3,7 +3,7 @@
 #   make wasm     -> ../web/bass_engine.wasm and ../web/bass_engine.js (wasm2js
 #                    fallback for hosts that block WebAssembly; needs binaryen)
 FW = ../firmware
-SRC = bass_host.cc $(FW)/bass/engine.cc $(FW)/bass/editor.cc $(FW)/bass/wavetables.cc $(FW)/bass/presets.cc \
+SRC = bass_host.cc $(FW)/bass/engine.cc $(FW)/bass/editor.cc $(FW)/bass/wavetables.cc $(FW)/bass/presets.cc $(FW)/bass/storage.cc \
       $(FW)/shruthi/oscillator.cc $(FW)/shruthi/note_stack.cc $(FW)/shruthi/resources.cc \
       $(FW)/avrlib/random.cc
 HDRS = $(wildcard $(FW)/bass/*.h $(FW)/shruthi/*.h $(FW)/avrlib/*.h shim/*/*.h)
@@ -13,6 +13,9 @@ FLAGS = -DBASS_BUILD -I shim -I $(FW) -O2 -fno-exceptions -fno-rtti -Wno-narrowi
 native: bass_native
 bass_native: $(SRC) $(HDRS) native_main.cc
 	g++ -std=gnu++14 $(FLAGS) -o $@ $(SRC) native_main.cc
+
+ui_test: $(SRC) $(HDRS) test/ui_test.cc
+	g++ -std=gnu++14 $(FLAGS) -o $@ $(SRC) test/ui_test.cc
 
 WASM2JS ?= npx --yes -p binaryen@116.0.0 wasm2js
 wasm: ../web/bass_engine.wasm ../web/bass_engine.js

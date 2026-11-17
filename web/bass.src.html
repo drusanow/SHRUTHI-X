@@ -22,8 +22,10 @@
   --lcd-bg: #9fbf3b;
   --lcd-ink: #1e2a0c;
   --lcd-ghost: rgba(30, 42, 12, 0.08);
-  --led-off: #3a1c1c;
-  --led-on: #ff4a3d;
+  --led-off: #3a2a14;
+  --led-on: #ffa31f;          /* LEDs 1-6: amber, as on Mutable's panel drawing */
+  --led-g-off: #1f3315;
+  --led-g-on: #8fe33b;        /* mode and write LEDs: green */
   --key-on: #f08a3c;
   --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
   --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
@@ -68,11 +70,21 @@ button { font: inherit; cursor: pointer; }
 .panel .brand span { font-size: 13px; color: var(--panel-dim); text-align: right; }
 .lcd-wrap { background: #0b0e10; border-radius: 6px; padding: 10px; }
 #lcd { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 3.1; image-rendering: pixelated; border-radius: 3px; background: var(--lcd-bg); }
+/* Buttons and LEDs as on the Shruthi-1: one row of 8 LEDs over 6 buttons.
+   Buttons 1 and 3 carry two LEDs (over their left and right edges), the
+   others one, centred; LEDs 7 (mode) and 8 (write) are green, the
+   load/save button red. */
 .switches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: start; }
-.swcol { display: grid; justify-items: center; gap: 6px; }
-.led { width: 10px; height: 10px; border-radius: 50%; background: var(--led-off); transition: background 60ms linear, box-shadow 60ms linear; }
+.swcol { display: grid; justify-items: center; gap: 8px; }
+.leds { width: 100%; max-width: 64px; height: 10px; display: flex; justify-content: center; }
+.leds.two { justify-content: space-between; padding: 0 9%; }
+.led { width: 10px; height: 10px; border-radius: 50%; background: var(--led-off); box-shadow: 0 0 0 1px #000 inset; transition: background 60ms linear, box-shadow 60ms linear; }
 .led.on { background: var(--led-on); box-shadow: 0 0 8px var(--led-on); }
-.sw { width: 100%; max-width: 64px; aspect-ratio: 1.6; border-radius: 6px; border: 1px solid #000; background: linear-gradient(#2c3439, #1b2125); color: var(--panel-ink); box-shadow: 0 2px 0 #000; touch-action: none; }
+.led.g { background: var(--led-g-off); }
+.led.g.on { background: var(--led-g-on); box-shadow: 0 0 8px var(--led-g-on); }
+.sw { width: 100%; max-width: 64px; aspect-ratio: 2.4; border-radius: 3px; border: 1px solid #000; background: linear-gradient(#2c3439, #1b2125); color: var(--panel-ink); box-shadow: 0 2px 0 #000; touch-action: none; }
+.sw.red { background: linear-gradient(#e0362c, #a51d16); }
+.sw.red:active, .sw.red.down { background: #8e1812; }
 .sw:active, .sw.down { transform: translateY(1px); box-shadow: 0 1px 0 #000; background: #12171a; }
 .swlabel { font-family: var(--font-display); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--panel-dim); text-align: center; line-height: 1.1; min-height: 2.3em; }
 .controls-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
@@ -141,7 +153,7 @@ td code { white-space: nowrap; }
   <header class="top">
     <div>
       <h1>SHRUTHI <em>X</em></h1>
-      <p class="lede">Firmware 1.1 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', and 34 factory presets.</p>
+      <p class="lede">Firmware 1.2 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', 34 factory presets and 24 slots for your own.</p>
     </div>
     <div class="chips">
       <span class="chip" id="chip-fw">Loading firmware…</span>
@@ -153,7 +165,7 @@ td code { white-space: nowrap; }
 
   <div class="grid">
     <section class="panel" aria-label="Shruthi front panel">
-      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.1 · Polivoks</span></div>
+      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.2 · Polivoks</span></div>
       <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
 
       <div class="switches" id="switches"></div>
@@ -184,7 +196,7 @@ td code { white-space: nowrap; }
     <div class="side">
       <section class="card">
         <h2>Presets</h2>
-        <p class="muted">The 34 factory presets stored in the firmware: <b>B</b> bass, <b>L</b> lead, <b>P</b> pad, <b>D</b> drums and percussion. A button sends MIDI Program Change, as a sequencer would; on the Shruthi itself, press <b>fx</b> twice for the LOAD page. Press Sound on, pick one, then play and tweak from the panel.</p>
+        <p class="muted">The 34 factory presets in the firmware, then your own: sounds saved on the SAVE page go to 24 user slots in the Shruthi's EEPROM (this page keeps them in your browser). A button sends MIDI Program Change, as a sequencer would (user slots are programs 35–58); on the Shruthi itself, press <b>load/save</b> for the LOAD page. Press Sound on, pick one, then play and tweak from the panel.</p>
         <div class="presets" id="presets"></div>
         <div class="row-render">
           <button class="btn ghost" id="btn-render" type="button">Play a riff</button>
@@ -196,7 +208,7 @@ td code { white-space: nowrap; }
 
       <section class="card">
         <h2>Panel map</h2>
-        <p class="muted">A button opens its page, and the page name fills the screen for half a second; pressing the button again steps to the next page in that group. The four knobs edit what the top LCD line names. The encoder nudges the marked value; push moves the marker; hold push to reload the init patch. On LOAD, any knob or the encoder picks a preset and push loads it.</p>
+        <p class="muted">A button opens its page, and the page name fills the screen for half a second; pressing the button again steps to the next page in that group. The LEDs work as on YAM: the LED above a button lights for its pages, and the two LEDs over <b>osc</b> tell its pages apart (left OSC1, right OSC2, both OSC3), as do the two over <b>filter</b> (left FILT, right PVK). The four knobs edit what the top LCD line names. The encoder nudges the marked value; push moves the marker; hold push to reload the init patch.</p>
         <div class="tbl">
           <table>
             <thead><tr><th>Button</th><th>Pages</th><th>Knobs</th></tr></thead>
@@ -205,11 +217,12 @@ td code { white-space: nowrap; }
               <tr><td class="btnname">mix</td><td>MIX · OPS · DIRT</td><td><code>os1 os2 os3 sub</code> · <code>op2 sy3 noi sbw</code> · <code>drv fld shp bit</code></td></tr>
               <tr><td class="btnname">filter</td><td>FILT · PVK</td><td><code>cut res env trk</code> · <code>mod gai drv dec</code></td></tr>
               <tr><td class="btnname">env</td><td>AMP · FENV · PTCH</td><td><code>atk dec sus rel</code> · <code>pen pdc gld lgt</code></td></tr>
-              <tr><td class="btnname">mod</td><td>LFO · MOD</td><td><code>rt1 sh1 rt2 sh2</code> · <code>src dst amt slt</code></td></tr>
-              <tr><td class="btnname">fx</td><td>VERB · LOAD</td><td><code>mix dcy dmp drv</code> · preset</td></tr>
+              <tr><td class="btnname">mod</td><td>LFO · MOD · VERB</td><td><code>rt1 sh1 rt2 sh2</code> · <code>src dst amt slt</code> · <code>mix dcy dmp drv</code></td></tr>
+              <tr><td class="btnname">load/save</td><td>LOAD · SAVE · MIDI · SET</td><td>program · <code>slt pos chr</code> · <code>chn out prg bnd</code> · <code>tun oct pot</code></td></tr>
             </tbody>
           </table>
         </div>
+        <p class="note"><b>LOAD</b>: any knob or the encoder picks a factory preset (category on top: BASS, LEAD, PAD, PERC) or a user slot (USER, U01–U24); push loads it. <b>SAVE</b> (press load/save again; the write LED blinks): knob 1 picks the user slot (the screen says whether it is <code>new</code> or <code>used</code>), knob 2 moves the cursor through the name, knob 3 or the encoder changes the letter under it; push saves and returns to LOAD. Pressing load/save once more leaves without saving. <b>MIDI</b>: <code>chn</code> receive channel (<code>omn</code> or 1–16), <code>out</code> MIDI out (<code>off</code> or <code>thr</code>: soft thru of everything received), <code>prg</code> program change receive, <code>bnd</code> pitch-bend range in semitones. <b>SET</b>: <code>tun</code> fine tune (±64 = ±half a semitone), <code>oct</code> transpose ±2 octaves, <code>pot</code> knob mode (<code>jmp</code>: the value jumps to the knob; <code>snp</code>: the value waits until the knob passes it, as on YAM). Settings are saved as you change them.</p>
         <p class="note">Matrix page: knob 4 (<code>slt</code>) picks one of 8 slots; knobs 1–3 set its source, destination and amount. Sources: <code>lf1 lf2</code> (LFOs), <code>enf ena</code> (filter and amp envelopes), <code>vel not whl aft bnd</code> (velocity, note, mod wheel, aftertouch, bend), <code>rnd</code> (per note), <code>noi</code>, <code>ofs</code> (constant). Destinations: pitch (<code>pit</code> all, <code>pt1</code>–<code>pt3</code>), oscillator parameter / wavetable scan (<code>prm</code> all, <code>pr1</code>–<code>pr3</code>), levels (<code>lv1</code>–<code>lv3 sub noi</code>), <code>cut res drv fld vca</code>, LFO rates <code>lr1 lr2</code> and reverb send <code>rvb</code>. On <code>vca</code> the amount is a depth, as on the original Shruthi: velocity → vca is velocity sensitivity.</p>
         <p class="note">Shapes on <code>shp</code>: saw, sqr, tri, csaw, mrph, ssaw, ssqr (sync), sfld, 3saw, fm, czrs, vosm, then ten wavetables: <code>wanl</code> analog, <code>whrm</code> harmonic, <code>wvoc</code> vocal, <code>wmtl</code> metal, <code>wfld</code> fold, <code>wdig</code> digital, and for leads and pads <code>wsyn</code> (a hard-sync sweep), <code>wres</code> (a resonant filter sweep), <code>wstr</code> (soft flute to bright bowed strings) and <code>wgls</code> (glassy, bell-like partials). On a wavetable, <code>prm</code> scans its 16 frames: route an envelope, LFO, wheel or aftertouch to <code>prm</code>/<code>pr1</code>–<code>pr3</code> in the matrix to animate it.</p>
       </section>
@@ -229,7 +242,7 @@ td code { white-space: nowrap; }
       <section class="card">
         <h2>Reverb</h2>
         <p class="muted">The tank from Mutable Instruments' Clouds, Rings and Elements (Griesinger's topology from the Dattorro paper): four allpass diffusers into one figure-of-eight loop of two allpasses and a long delay per side, about 470 ms around, with two slow LFOs smearing it so the tail never rings. It runs at 3.9 kHz in 2 kB of 8-bit memory, so it is dark by nature.</p>
-        <p class="note">On <b>fx → VERB</b>: <code>mix</code> is the send (0 turns it off and gives the analog VCA back), <code>dcy</code> the loop gain, from about 2 s to over 10 s of tail, and <code>dmp</code> the lowpass inside the loop. Small rounding errors no longer eat the tail: it fades smoothly and still ends in exact silence.</p>
+        <p class="note">On <b>mod → VERB</b>: <code>mix</code> is the send (0 turns it off and gives the analog VCA back), <code>dcy</code> the loop gain, from about 2 s to over 10 s of tail, and <code>dmp</code> the lowpass inside the loop. Small rounding errors no longer eat the tail: it fades smoothly and still ends in exact silence.</p>
       </section>
 
       <section class="card">
@@ -264,7 +277,7 @@ let factory;
 try { factory = bassEngineFactory(wasmBytes); }
 catch (err) { showError('Could not start the engine: ' + (err && err.message || err)); throw err; }
 const wasmModule = factory.module || null;
-$('chip-fw').textContent = 'SHRUTHI X v1.1 loaded';
+$('chip-fw').textContent = 'SHRUTHI X v1.2 loaded';
 $('chip-fw').classList.add('ok');
 
 function setEngineChip(t, cls) { const c = $('chip-engine'); c.textContent = t; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
@@ -356,6 +369,7 @@ function onUi(m) {
   if (m.cgram !== undefined) { cgram = m.cgram; if (m.lcd === undefined) drawLcd(); }
   if (m.lcd !== undefined) { lcdText = m.lcd; drawLcd(); }
   if (m.leds !== undefined) setLeds(m.leds);
+  if (m.eeprom !== undefined) onEeprom(m.eeprom);
   if (m.lp !== undefined) $('flt-mode').textContent = m.lp ? 'LP' : 'BP';
   if (engine.mode === 'page') return;
   peakHold = Math.max(peakHold, m.peak || 0);
@@ -402,23 +416,30 @@ function drawLcd() {
   window.__bassLcd = lcdText;
 }
 
-/* ---------- Switches & LEDs ---------- */
-const GROUPS = ['osc', 'mix', 'filter', 'env', 'mod', 'fx'];
+/* ---------- Switches & LEDs (the Shruthi-1 layout) ---------- */
+const GROUPS = ['osc', 'mix', 'filter', 'env', 'mod', 'load/save'];
+// LED bits above each button, left to right (bit 0 = LED 1 ... bit 7 = write).
+const LEDS_OF = [[0, 1], [2], [3, 4], [5], [6], [7]];
 const ledEls = [];
 GROUPS.forEach((label, i) => {
   const col = document.createElement('div'); col.className = 'swcol';
-  const led = document.createElement('div'); led.className = 'led'; ledEls[i] = led;
-  const b = document.createElement('button'); b.className = 'sw'; b.type = 'button'; b.id = 'sw-' + label; b.setAttribute('aria-label', label + ' button');
-  const lab = document.createElement('div'); lab.className = 'swlabel'; lab.textContent = label;
+  const leds = document.createElement('div'); leds.className = 'leds' + (LEDS_OF[i].length > 1 ? ' two' : '');
+  LEDS_OF[i].forEach((bit) => {
+    const led = document.createElement('div'); led.className = 'led' + (bit >= 6 ? ' g' : '');
+    led.setAttribute('aria-hidden', 'true');
+    ledEls[bit] = led; leds.append(led);
+  });
+  const b = document.createElement('button'); b.className = 'sw' + (i === 5 ? ' red' : ''); b.type = 'button'; b.id = 'sw-' + label.replace('/', ''); b.setAttribute('aria-label', label + ' button');
+  const lab = document.createElement('div'); lab.className = 'swlabel'; lab.textContent = label.replace('/', '/\u200b');
   const down = (on) => b.classList.toggle('down', on);
   b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); down(true); engine.send({ t: 'sw', i }); });
   b.addEventListener('pointerup', () => down(false));
   b.addEventListener('pointercancel', () => down(false));
   b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); down(true); engine.send({ t: 'sw', i }); } });
   b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') down(false); });
-  col.append(led, b, lab); $('switches').append(col);
+  col.append(leds, b, lab); $('switches').append(col);
 });
-function setLeds(v) { for (let i = 0; i < 6; i++) ledEls[i]?.classList.toggle('on', !!(v & (1 << i))); }
+function setLeds(v) { for (let i = 0; i < 8; i++) ledEls[i]?.classList.toggle('on', !!(v & (1 << i))); window.__bassLeds = v; }
 
 /* ---------- Encoder (hold the push 0.8 s to reload the init patch) ---------- */
 let rot = 0;
@@ -464,8 +485,14 @@ for (let i = 0; i < 4; i++) {
 // name flashes; line 2 shows the four values in the same columns.
 function updatePotLabels() {
   const row0 = lcdText.slice(0, 16), row1 = lcdText.slice(17, 33);
-  if (row1[0] === '>' && row0[13] === '/') {   // LOAD page: every knob picks the preset
-    for (let i = 0; i < 4; i++) { potLabels[i].textContent = 'preset'; potValues[i].textContent = row0.slice(11).trim(); }
+  if (row1[0] === '>' && row0[13] === '/') {   // LOAD page: every knob picks the program
+    for (let i = 0; i < 4; i++) { potLabels[i].textContent = 'program'; potValues[i].textContent = row0.slice(10).trim(); }
+    return;
+  }
+  if (row0.startsWith('SAVE TO')) {             // SAVE page: slot, cursor, letter
+    const names = ['slot', 'cursor', 'letter', '—'];
+    const vals = [row0.slice(8, 11), '', '', '—'];
+    for (let i = 0; i < 4; i++) { potLabels[i].textContent = names[i]; potValues[i].textContent = vals[i]; }
     return;
   }
   const isLabels = [0, 4, 8, 12].every((c) => (row0[c] === ' ' || row0[c] === '>') && row0.charCodeAt(c + 1) > 32 && row0.charCodeAt(c + 1) < 128);
@@ -480,8 +507,8 @@ let octave = 2;
 const held = new Set();
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15 };
-function noteOn(n) { if (held.has(n)) return; held.add(n); engine.send({ t: 'midi', bytes: [0x90, n, 100] }); keyEls.get(n)?.classList.add('down'); }
-function noteOff(n) { if (!held.has(n)) return; held.delete(n); engine.send({ t: 'midi', bytes: [0x80, n, 0] }); keyEls.get(n)?.classList.remove('down'); }
+function noteOn(n) { if (held.has(n)) return; held.add(n); engine.send({ t: 'midi', bytes: [0x90 | midiCh, n, 100] }); keyEls.get(n)?.classList.add('down'); }
+function noteOff(n) { if (!held.has(n)) return; held.delete(n); engine.send({ t: 'midi', bytes: [0x80 | midiCh, n, 0] }); keyEls.get(n)?.classList.remove('down'); }
 const keyEls = new Map();
 function buildKeys() {
   const wrap = $('keys'); wrap.innerHTML = ''; keyEls.clear();
@@ -518,7 +545,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (k in KEYMAP) noteOff(12 * octave + KEYMAP[k]); });
 
-$('wheel').addEventListener('input', (e) => engine.send({ t: 'midi', bytes: [0xb0, 1, +e.target.value] }));
+$('wheel').addEventListener('input', (e) => engine.send({ t: 'midi', bytes: [0xb0 | midiCh, 1, +e.target.value] }));
 
 /* ---------- MIDI keyboard (Web MIDI, where the browser allows it) ---------- */
 $('btn-midi').onclick = async () => {
@@ -534,24 +561,69 @@ $('btn-midi').onclick = async () => {
   } catch (err) { $('render-status').textContent = 'MIDI unavailable here (' + (err && err.message || err) + '). The on-screen keys and your computer keyboard still play.'; }
 };
 
-/* ---------- Factory presets (bass/presets.cc), loaded by Program Change ---------- */
+/* ---------- Presets (bass/presets.cc) and user slots, by Program Change ---------- */
 const PRESETS = /*PRESETS_JSON*/;
-const CATS = { B: 'Bass', L: 'Lead', P: 'Pad', D: 'Drums & percussion', '': 'Init' };
+const CATS = { BASS: 'Bass', LEAD: 'Lead', PAD: 'Pad', PERC: 'Percussion', INIT: 'Init' };
+function presetButton(name, desc, program) {
+  const b = document.createElement('button'); b.type = 'button';
+  const nb = document.createElement('b'); nb.textContent = name;
+  const sp = document.createElement('span'); sp.textContent = desc;
+  b.append(nb, sp);
+  b.onclick = () => {
+    document.querySelectorAll('.presets button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    engine.send({ t: 'midi', bytes: [0xc0 | midiCh, program] });
+  };
+  return b;
+}
 let lastCat = null;
 PRESETS.forEach((pr, i) => {
   if (pr.cat !== lastCat) {
     lastCat = pr.cat;
-    const h = document.createElement('h3'); h.className = 'cat'; h.textContent = CATS[pr.cat] || ''; $('presets').append(h);
+    const h = document.createElement('h3'); h.className = 'cat'; h.textContent = CATS[pr.cat] || pr.cat; $('presets').append(h);
   }
-  const b = document.createElement('button'); b.type = 'button';
-  b.innerHTML = `<b>${pr.name}</b><span>${pr.d}</span>`;
-  b.onclick = () => {
-    document.querySelectorAll('.presets button').forEach((x) => x.classList.remove('on'));
-    b.classList.add('on');
-    engine.send({ t: 'midi', bytes: [0xc0, i] });
-  };
-  $('presets').append(b);
+  $('presets').append(presetButton(pr.name, pr.d, i));
 });
+const userHead = document.createElement('h3'); userHead.className = 'cat'; userHead.textContent = 'User';
+const userBox = document.createElement('div'); userBox.style.display = 'contents';
+const userNote = document.createElement('span'); userNote.className = 'note'; userNote.style.gridColumn = '1 / -1';
+userNote.textContent = 'Nothing saved yet: press load/save twice for the SAVE page.';
+$('presets').append(userHead, userBox);
+
+// The firmware's EEPROM (settings + user slots), kept in this browser.
+const EE_KEY = 'shruthi-x-eeprom';
+function loadEeprom() {
+  try {
+    const t = localStorage.getItem(EE_KEY);
+    if (!t) return null;
+    const a = Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+    return a.length === 2048 ? a : null;
+  } catch (e) { return null; }
+}
+let eeSig = '';
+// The page's keyboard, wheel and preset buttons send on the channel set on
+// the MIDI page (a MIDI keyboard connected to the page sends what it sends).
+var midiCh = 0;
+function onEeprom(bytes) {
+  const a = Uint8Array.from(bytes);
+  let bin = ''; for (let i = 0; i < a.length; i++) bin += String.fromCharCode(a[i]);
+  const b64 = btoa(bin);
+  if (b64 === eeSig) return;
+  eeSig = b64;
+  midiCh = a[0] === 0x58 && a[2] >= 1 && a[2] <= 16 ? a[2] - 1 : 0;
+  try { localStorage.setItem(EE_KEY, b64); } catch (e) { /* storage blocked: slots last until reload */ }
+  userBox.replaceChildren();
+  let n = 0;
+  for (let slot = 0; slot < 24; slot++) {
+    const base = 16 + slot * 82;
+    if (a[0] !== 0x58 || a[base] === 0xff) continue;
+    let name = ''; for (let k = 0; k < 8; k++) name += String.fromCharCode(a[base + 68 + k]);
+    userBox.append(presetButton(name.trim() || '(no name)', 'U' + String(slot + 1).padStart(2, '0') + ' · program ' + (35 + slot), 34 + slot));
+    n++;
+  }
+  if (!n) userBox.append(userNote);
+  window.__bassUserSlots = n;
+}
 
 /* ---------- A riff on the current patch, scheduled sample-accurately ---------- */
 function riffEvents() {
@@ -560,10 +632,10 @@ function riffEvents() {
   const ev = [];
   seq.forEach((d, i) => {
     const t = 0.05 + i * 0.2;
-    ev.push([t, [0x90, base + d, i % 4 === 0 ? 120 : 90]]);
-    ev.push([t + 0.16, [0x80, base + d, 0]]);
+    ev.push([t, [0x90 | midiCh, base + d, i % 4 === 0 ? 120 : 90]]);
+    ev.push([t + 0.16, [0x80 | midiCh, base + d, 0]]);
   });
-  ev.push([3.3, [0x90, base, 110]], [4.3, [0x80, base, 0]]);
+  ev.push([3.3, [0x90 | midiCh, base, 110]], [4.3, [0x80 | midiCh, base, 0]]);
   return ev;
 }
 $('btn-render').onclick = async () => {
@@ -581,7 +653,7 @@ new MutationObserver(drawLcd).observe(document.documentElement, { attributes: tr
 // so the panel works straight away. Sound on moves its state (the wasm
 // memory) to the audio thread.
 var engine = {
-  mode: 'page', voice: new BassVoice(factory.make, 39215.686, null), port: null, timer: 0, last: 0,
+  mode: 'page', voice: new BassVoice(factory.make, 39215.686, null, loadEeprom()), port: null, timer: 0, last: 0,
   send(m) { if (this.port) this.port.postMessage(m); else { this.voice.handle(m); this.pageTick(); } },
   pageTick() {
     const now = performance.now();

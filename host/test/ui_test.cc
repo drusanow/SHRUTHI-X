@@ -1,0 +1,133 @@
+// Editor / storage test on the host build (same editor, engine and storage
+// source as the firmware): page LEDs, LOAD and SAVE pages, user slots in
+// EEPROM, MIDI channel, program change, settings persistence.
+//   make -C host ui_test && host/ui_test
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cstdint>
+
+extern "C" {
+void bass_init();
+const uint8_t* bass_render();
+void bass_midi(uint8_t);
+void bass_switch(uint8_t);
+void bass_pot(uint8_t, uint8_t);
+void bass_encoder(int8_t);
+void bass_click(uint8_t);
+uint8_t bass_leds();
+uint8_t bass_vca();
+uint8_t bass_gate();
+uint8_t bass_get(uint8_t);
+const char* bass_lcd();
+uint8_t* bass_eeprom_data();
+uint16_t bass_eeprom_count();
+}
+
+static int failures = 0;
+static void Run(int blocks) { for (int i = 0; i < blocks; ++i) bass_render(); }
+static void Lcd(const char* tag) { printf("[%s]\n%s\n", tag, bass_lcd()); }
+static void Expect(bool ok, const char* what) {
+  printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+  if (!ok) ++failures;
+}
+static bool LcdHas(const char* s) { return strstr(bass_lcd(), s) != nullptr; }
+// Press a button and wait out the page-name flash.
+static void Press(uint8_t sw) { bass_switch(sw); Run(600); }
+
+int main() {
+  memset(bass_eeprom_data(), 0xff, 2048);
+  bass_init();
+  Run(1700);  // splash
+  Expect(bass_eeprom_data()[0] == 'X', "EEPROM formatted at boot");
+
+  // LEDs: OSC1 left, OSC2 right, OSC3 both, then one LED per button.
+  Expect(bass_leds() == 0x01, "OSC1 lights LED 1");
+  Press(0); Expect(bass_leds() == 0x02, "OSC2 lights LED 2");
+  Press(0); Expect(bass_leds() == 0x03, "OSC3 lights LEDs 1+2");
+  Press(0); Expect(bass_leds() == 0x01, "back to OSC1");
+  Press(1); Expect(bass_leds() == 0x04, "MIX lights LED 3");
+  Press(2); Expect(bass_leds() == 0x08, "FILT lights LED 4");
+  Press(2); Expect(bass_leds() == 0x10, "PVK lights LED 5");
+  Press(3); Expect(bass_leds() == 0x20, "AMP lights LED 6");
+  Press(4); Expect(bass_leds() == 0x40, "LFO lights the mode LED");
+  Press(4); Press(4); Lcd("VERB");
+  Expect(LcdHas("mix"), "VERB is the third page of button 5");
+  Press(5); Expect(bass_leds() == 0x80, "LOAD lights the write LED");
+
+  // LOAD: category in capitals, no prefix.
+  Lcd("LOAD");
+  Expect(LcdHas("BASS") && LcdHas(">Sub ") && LcdHas("01/34"), "LOAD shows BASS / Sub");
+  bass_encoder(10); Run(60); Lcd("LOAD +10");
+  Expect(LcdHas("LEAD") && LcdHas(">Metal"), "preset 11 is LEAD Metal");
+  bass_click(0); Run(10);
+  uint8_t metal_shape = bass_get(0);
+  bass_pot(0, 127); Run(60); Lcd("LOAD last");
+  Expect(LcdHas("USER") && LcdHas("U24/24") && LcdHas("(empty)"), "user slots after the presets");
+
+  // SAVE: rename to "Metal2" and store in U03.
+  Press(5); Lcd("SAVE");
+  Expect(LcdHas("SAVE TO U01  new"), "SAVE suggests the first free slot");
+  bass_pot(0, 2 * 128 / 24 + 1); Run(10);
+  bass_pot(1, 5 * 16 + 4); Run(10);   // cursor 5
+  bass_encoder(55); Run(10);           // focus is chr: blank + 55 = "2"
+  Lcd("SAVE edited");
+  bass_click(0);
+  Run(200);  // background EEPROM writes
+  Lcd("after save");
+  Expect(LcdHas("U03/24") && LcdHas("saved") && LcdHas(">Metal"), "saved to U03, back on LOAD");
+  const uint8_t* ee = bass_eeprom_data() + 16 + 2 * 82;
+  Expect(ee[0] == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "slot 3 in EEPROM");
+  printf("     name in EEPROM: '%.8s'\n", (const char*)ee + 68);
+
+  // Load something else, then the user slot by program change.
+  bass_midi(0xc0); bass_midi(0); Run(10);
+  Expect(bass_get(0) == 1, "program change 0 loads Sub");
+  bass_midi(0xc0); bass_midi(34 + 2); Run(10);
+  Expect(bass_get(0) == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "program change 36 loads U03");
+  bass_midi(0xc0); bass_midi(34 + 5); Run(10);
+  Expect(bass_get(0) == metal_shape, "program change to an empty slot is ignored");
+
+  // MIDI page: channel 2 ignores channel 1.
+  Press(5); Press(5); Lcd("MIDI");
+  Expect(bass_leds() == 0x80 && LcdHas("chn") && LcdHas("omn"), "MIDI page, omni");
+  bass_pot(0, 2 * 128 / 17 + 1); Run(10); Lcd("chn 2");
+  Expect(LcdHas("  2"), "channel 2");
+  bass_midi(0x90); bass_midi(48); bass_midi(100); Run(400);
+  Expect(bass_gate() == 0, "note on channel 1 ignored");
+  bass_midi(0x91); bass_midi(48); bass_midi(100); Run(400);
+  Expect(bass_gate() == 1, "note on channel 2 plays");
+  bass_midi(0x81); bass_midi(48); bass_midi(0); Run(10);
+  bass_pot(1, 127); Run(10);  // thru on
+  Lcd("thru");
+  Expect(LcdHas("thr"), "thru on");
+  Run(100);
+  Expect(bass_eeprom_data()[2] == 2 && bass_eeprom_data()[3] == 1, "settings saved to EEPROM");
+
+  // SET page.
+  Press(5); Lcd("SET");
+  Expect(LcdHas("tun") && LcdHas("oct") && LcdHas("jmp"), "SET page");
+
+  // Pot pick-up: the cutoff only follows the pot after crossing its value.
+  bass_pot(2, 127); Run(10); Lcd("pot snp");
+  Expect(LcdHas("snp"), "pot mode snap");
+  Press(2);  // FILT
+  uint8_t cut = bass_get(20);
+  bass_pot(0, 127); Run(10);
+  Expect(bass_get(20) == cut, "snap: pot far above the value does nothing");
+  bass_pot(0, cut > 10 ? cut - 10 : 0); Run(10);
+  Expect(bass_get(20) == (cut > 10 ? cut - 10 : 0), "snap: crossing the value picks it up");
+  bass_pot(0, 120); Run(10);
+  Expect(bass_get(20) == 120, "snap: then it follows");
+  Press(5); Press(5); Press(5); Press(5);  // LOAD SAVE MIDI SET
+  bass_pot(2, 0); Run(100);
+
+  // Power cycle: settings and user slot survive.
+  bass_init();
+  Run(1700);
+  Press(5); Press(5); Press(5); Lcd("MIDI after reboot");
+  Expect(LcdHas("  2") && LcdHas("thr"), "settings kept after reboot");
+  printf("EEPROM writes: %u\n", bass_eeprom_count());
+  printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);
+  return failures != 0;
+}

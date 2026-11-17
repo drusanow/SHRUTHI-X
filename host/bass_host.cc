@@ -11,6 +11,7 @@
 #include "bass/engine.h"
 #include "bass/midi_handler.h"
 #include "bass/reverb.h"
+#include "bass/storage.h"
 #include "shruthi/display.h"
 
 using namespace bass;
@@ -26,6 +27,12 @@ volatile uint8_t bass_num_glitches_;
 uint8_t bass_midi_buf[32];
 volatile uint8_t bass_midi_rd;
 volatile uint8_t bass_midi_wr;
+volatile uint8_t bass_midi_thru;
+// The ATmega644p's EEPROM (settings and user patches). The page fills it
+// from localStorage before bass_init and saves it when bass_eeprom_writes
+// changes.
+uint8_t bass_eeprom[2048];
+uint16_t bass_eeprom_writes;
 }
 
 namespace shruthi {
@@ -63,6 +70,7 @@ EXPORT void bass_init() {
   host_blocks = 0;
   shruthi::display.Init();
   shruthi::display.status_ = 0;
+  Storage::Init();
   Engine::Init();
   Editor::Init();
   Editor::Refresh();
@@ -76,6 +84,7 @@ EXPORT const uint8_t* bass_render() {
   Engine::ProcessBlock();
   for (uint8_t i = 0; i < kBlock; ++i) host_out[i] = bass_audio_buf[w + i];
   ++host_blocks;
+  Storage::Poll();
   uint32_t idle = avrlib::milliseconds() - host_last_event_ms;
   if (Editor::Tick(idle > 0xffff ? 0xffff : idle)) host_refresh = true;
   if (host_refresh) {
@@ -105,3 +114,6 @@ EXPORT void bass_set(uint8_t offset, uint8_t value) {
   Engine::SetParameter(offset, value);
   Editor::MarkDirty();
 }
+EXPORT uint8_t* bass_eeprom_data() { return bass_eeprom; }
+EXPORT uint16_t bass_eeprom_count() { return bass_eeprom_writes; }
+EXPORT uint8_t bass_gate() { return Engine::gate(); }

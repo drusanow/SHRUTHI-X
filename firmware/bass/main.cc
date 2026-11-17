@@ -11,6 +11,7 @@
 #include "bass/editor.h"
 #include "bass/engine.h"
 #include "bass/panel.h"
+#include "bass/storage.h"
 #include "shruthi/display.h"
 #include "shruthi/hardware_config.h"
 
@@ -47,6 +48,7 @@ volatile uint8_t bass_num_glitches_;
 volatile uint8_t bass_midi_rd;
 volatile uint8_t bass_midi_wr;
 uint8_t bass_div_ui = 1;
+volatile uint8_t bass_midi_thru;
 }
 
 // 39 kHz sample ISR, hand-written to save only the 5 registers it uses
@@ -102,8 +104,14 @@ ISR(TIMER2_OVF_vect, ISR_NAKED) {
 
 ISR(USART0_RX_vect) {
   uint8_t w = bass_midi_wr;
-  bass_midi_buf[w] = UDR0;
+  uint8_t byte = UDR0;
+  bass_midi_buf[w] = byte;
   bass_midi_wr = (w + 1) & 0x1f;
+  // Soft thru: in and out run at the same rate, so the transmit register is
+  // always free again by the time the next byte has arrived.
+  if (bass_midi_thru && (UCSR0A & _BV(UDRE0))) {
+    UDR0 = byte;
+  }
 }
 
 ISR(TIMER1_OVF_vect, ISR_NOBLOCK) {
@@ -158,6 +166,7 @@ void Init() {
   cv_1_out.Write(0);
   cv_2_out.Write(0);
   Panel::Init();
+  Storage::Init();
   Engine::Init();
   Editor::Init();
   Editor::Refresh();
@@ -170,5 +179,6 @@ int main(void) {
     FillAudioBuffer();
     ProcessMidi();
     Panel::DoEvents();
+    Storage::Poll();
   }
 }

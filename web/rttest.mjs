@@ -49,7 +49,7 @@ await page.waitForTimeout(500);
 console.log('engine chip:', await page.textContent('#chip-engine'), '| engine:', await page.evaluate(() => window.__bassKind()));
 await page.click('#sw-osc'); await page.waitForTimeout(700);
 console.log('osc page (audio-thread engine):', await knobs());
-await page.click('text=B-Reese');
+await page.click('.presets button:has(b:text-is("Reese"))');
 await page.waitForTimeout(600);
 await page.evaluate(() => { window.__recOn = true; });
 await page.keyboard.down('a'); await page.waitForTimeout(1500); await page.keyboard.up('a');

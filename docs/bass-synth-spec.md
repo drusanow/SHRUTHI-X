@@ -120,7 +120,7 @@ David asked for: rename to SHRUTHI X; more oscillator mix options (ring, sum, ha
 
 **Polivoks drive section.** The board only takes cutoff, resonance and LP/BP from the firmware, so the new control is all pre-filter: byte 78 dirt shape (cubic, hard, tube, rectify, sine, fuzz), 79 level into the filter (64 = unity, up to 2x with clipping), 81 bit reduction (8 to 1 bits): all baked into the existing 256-entry shaper table, so they cost nothing per sample. Byte 80 decimate (sample-and-hold, 1-16x) ~8 cycles/sample when on. Pages: mix → DIRT (`drv fld shp bit`), filter → PVK (`mod gai drv dec`).
 
-**Presets:** 34 in flash (`tools/bass_presets.py`): 10 bass, 9 lead, 9 pad, 5 drums/percussion, init. Prefixes B- / L- / P- / D- (D for percussion, since P is pad). Loaded from fx → LOAD (knob or encoder chooses, push loads) or by MIDI Program Change 0-33. All 30 profiled in the simulator at a low and a high note: 0 glitches, heaviest P-Sweep 18.1k of 20.48k cycles.
+**Presets:** 34 in flash (`tools/bass_presets.py`): 10 bass, 9 lead, 9 pad, 5 drums/percussion, init. (v1.2: the B-/L-/P-/D- prefixes are gone from the names; a category table drives the LOAD page's BASS/LEAD/PAD/PERC line.) Loaded from LOAD (knob or encoder chooses, push loads) or by MIDI Program Change 0-33. All 30 profiled in the simulator at a low and a high note: 0 glitches, heaviest P-Sweep 18.1k of 20.48k cycles.
 
 **UI:** page names drawn full screen for 0.5 s in a 2-row big font in the style of the classic HD44780 big fonts (8 custom segments: rounded top corners, top/bottom bars, two middle-bar halves and two diagonals, plus the ROM full block; letters 3 cells wide, M and V 4, X 2). It replaced a first, chunkier half-block font that David found hard to read; the diagonals make M, N, V, K and X legible (names: OSC1-3, MIX, OPS, DIRT, FILT, PVK, AMP, FENV, PTCH, LFO, MOD, VERB, LOAD). Power-on splash (1.6 s): a block wipe crosses both rows and returns, revealing "SHRUTHI" / "v1.0", and the big X flashes. Any panel input skips it.
 
@@ -145,20 +145,28 @@ David asked for: rename to SHRUTHI X; more oscillator mix options (ring, sum, ha
 | 76–77 | osc 2 operator (sum, ring, xor, hard sync, soft sync, ring + sync), osc 3 sync (off, hard, soft) |
 | 78–81 | dirt shape, level into the filter (64 = unity), decimate (0–15), bits removed (0–7) |
 
-## UI
+## UI (v1.2)
 
-Each of the six buttons is a page group. Pressing a button again steps through that group's pages. The pots edit the four parameters shown on screen. The encoder nudges the focused parameter, which is the last pot moved. Click moves the focus; a long press loads the init patch.
+Each of the six buttons is a page group. Pressing a button again steps through that group's pages; each page announces its name full screen for 0.5 s. The pots edit the four parameters shown on screen. The encoder nudges the focused parameter, which is the last pot moved. Click moves the focus; a long press loads the init patch.
 
-| Button | Pages |
-|---|---|
-| 1 | osc 1 · osc 2 · osc 3 (shape, param, range, detune) |
-| 2 | mix (3 levels + sub) · dirt (noise, drive, fold, sub shape) |
-| 3 | filter (cutoff, resonance, env, keytrack) · filt 2 (LP/BP, velocity→cutoff, LFO→cutoff, velocity→amp) |
-| 4 | amp env · filter env · pitch (pitch env, decay, glide, legato) |
-| 5 | mod: lfos (rt1 sh1 rt2 sh2) · matrix (src dst amt slt) |
-| 6 | reverb (mix, decay, damping, drive) · dirt 2 · patch (performance page) |
+LEDs follow YAM's layout (one row of 8 over the 6 buttons: two over button 1, one over 2, two over 3, one over 4, then the green mode and write LEDs over 5 and 6). The LED(s) above a button light for its pages; where a button has two, they tell the pages apart. During the splash a light runs across all 8.
 
-Still to do in stage 4: patch save/load in EEPROM, patch names, the patch browser, and pot soft-takeover.
+| Button | LEDs | Pages |
+|---|---|---|
+| 1 | 1 / 2 / both | OSC1 · OSC2 · OSC3 (shp prm rng det) |
+| 2 | 3 | MIX (os1 os2 os3 sub) · OPS (op2 sy3 noi sbw) · DIRT (drv fld shp bit) |
+| 3 | 4 / 5 | FILT (cut res env trk) · PVK (mod gai drv dec) |
+| 4 | 6 | AMP · FENV (ADSR) · PTCH (pen pdc gld lgt) |
+| 5 | mode | LFO (rt1 sh1 rt2 sh2) · MOD (src dst amt slt) · VERB (mix dcy dmp drv) |
+| 6 | write | LOAD · SAVE (write LED blinks) · MIDI (chn out prg bnd) · SET (tun oct pot) |
+
+**LOAD:** any knob or the encoder picks a program: the 34 factory presets (category in capitals on the top line: BASS, LEAD, PAD, PERC, INIT; no prefix in the name), then the 24 user slots (USER, U01-U24, "(empty)" if unused). Push loads. MIDI Program Change 0-33 = presets, 34-57 = user slots (empty slots are ignored).
+
+**SAVE** (press load/save on LOAD): knob 1 picks the user slot (top line says `new` or `used`), knob 2 moves the cursor in the 8-character name, knob 3 or the encoder changes the character (space, A-Z, a-z, 0-9, `-+#&!.`); push saves, then shows the slot on LOAD as "saved". Pressing load/save again leaves without saving.
+
+**MIDI:** `chn` receive channel (omn, 1-16), `out` MIDI out (off, thr: soft thru, each received byte is copied to the UART in the receive interrupt), `prg` program change receive, `bnd` pitch-bend range (1-12 semitones, default 2). **SET:** `tun` fine tune (±64 = ±half a semitone), `oct` transpose ±2 octaves, `pot` knob mode (jmp, or snp: a sound parameter follows the knob only after the knob reaches or crosses its value, reset on page change and patch load). Settings are saved automatically.
+
+**Storage** (`bass/storage.{h,cc}`): internal EEPROM, 2 KB. Byte 0 magic 'X', 1 layout version, 2-8 settings, user slots from 16 (24 × 82 B = 1,968 B). Empty slot = 0xff in its first byte. A chip without the magic (new, or used by YAM) is formatted at power-on (blocking, before audio starts; ~0.1 s). Writes run in the background: one byte per main-loop pass when the EEPROM is ready (3.4 ms per byte, unchanged bytes skipped), so a save (~0.3 s) does not interrupt the audio. Loading a program while a save is still writing finishes the save first. The host/wasm build keeps the EEPROM in an array the page stores in localStorage.
 
 ## Measured budgets (simavr, avr-gcc 7.3)
 
@@ -250,3 +258,11 @@ Upgrade path:
 4. Voice polish: snappier envelopes (higher control rate), smoothing for the digital VCA steps, µ-law reverb, 2 KB reverb.
 5. UI: patch storage and browser, names, soft-takeover, `!` indicator, MIDI CC map.
 6. Patch bank of aggressive basses plus wavetable leads and textures, voiced in the emulator and then finished on hardware.
+
+## SHRUTHI X 1.2
+
+David asked for: a YAM-style settings page (MIDI channel, MIDI thru), LEDs that match the buttons as on YAM (OSC1 one LED, OSC2 the other, OSC3 both), saving custom patches from the preset page, no category prefixes in preset names (category in capitals above the name instead), and the emulator's LEDs laid out as on the Shruthi.
+
+Done: see UI (v1.2) above. VERB moved from button 6 to button 5 so that button 6 is the load/save button with its write LED, as on YAM. The write LED no longer doubles as a gate indicator. Duplicate names after removing prefixes: B-Sync stays Sync, L-Sync became SyncLead; also Crystal, Strings, SyncWave now that names have 8 characters free.
+
+Verified: host UI test (`make -C host ui_test`: LEDs, LOAD/SAVE, EEPROM contents, program change to user slots, channel filter, settings and slots across a power cycle, pot pick-up), page test (`web/savetest.mjs`: LEDs, save with a renamed patch, user list, reload persistence), bit-exact AVR vs host on all scenarios (EEPROM formatting at boot included), CPU unchanged (heaviest 19.0k of 20.48k, 0 glitches), stack headroom ~220 B. Flash 64.0 of 64.5 KB: about 0.45 KB left. Not tested anywhere yet: MIDI thru output on the UART (the simulator runs do not capture TX) and the real EEPROM.
