@@ -1,4 +1,4 @@
-// Shruthi BASS firmware, host build: the same engine/editor source compiled
+// SHRUTHI X firmware, host build: the same engine/editor source compiled
 // for the host (or WebAssembly) instead of the AVR, driven block by block by
 // the caller. Every AVR asm routine has a bit-exact C twin (#else branches),
 // so the audio matches the hardware sample for sample, at native speed.
@@ -28,7 +28,11 @@ volatile uint8_t bass_midi_rd;
 volatile uint8_t bass_midi_wr;
 }
 
-namespace shruthi { Display display; }
+namespace shruthi {
+Display display;
+Lcd lcd;
+uint8_t Lcd::cgram_[64];
+}
 
 static uint32_t host_blocks;
 static uint32_t host_last_event_ms;
@@ -88,6 +92,8 @@ EXPORT uint8_t bass_vca() { return Engine::vca(); }
 EXPORT uint8_t bass_pvk() { return Engine::pvk_routing_byte(); }
 EXPORT uint8_t bass_leds() { return Editor::leds(); }
 EXPORT const char* bass_lcd() { return shruthi::display.text(); }
+// 8 custom characters x 8 rows (5 pixels, bit 4 = left), codes 8..15.
+EXPORT const uint8_t* bass_cgram() { return shruthi::lcd.cgram(); }
 
 EXPORT void bass_midi(uint8_t byte) { midi_parser.PushByte(byte); }
 EXPORT void bass_switch(uint8_t index) { Editor::OnSwitch(index); Touch(); }

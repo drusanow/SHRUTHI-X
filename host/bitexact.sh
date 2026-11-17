@@ -28,7 +28,7 @@ fi
 python3 - $T/sim.raw $T/host.raw "$(basename $1 .txt)" "$WASM" "$(grep -c BS $T/trace.txt)" <<'PY'
 import sys
 s = open(sys.argv[1], 'rb').read(); n = open(sys.argv[2], 'rb').read()
-off = s.find(n[:200])
+off = s.find(n[:40])  # first block; later blocks may play late (underruns)
 if off < 0:
     print(sys.argv[3], 'NO MATCH'); sys.exit(1)
 cur = 0; missing = 0; nb = len(n) // 40

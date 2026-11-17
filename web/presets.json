@@ -1,0 +1,152 @@
+[
+ {
+  "name": "B-Sub",
+  "d": "saw + square sub, round",
+  "cat": "B"
+ },
+ {
+  "name": "B-Reese",
+  "d": "3 detuned saws, LFO on filter",
+  "cat": "B"
+ },
+ {
+  "name": "B-Acid",
+  "d": "pulse into resonant Polivoks, glide",
+  "cat": "B"
+ },
+ {
+  "name": "B-Punch",
+  "d": "pitch envelope, env-swept fold",
+  "cat": "B"
+ },
+ {
+  "name": "B-Growl",
+  "d": "LFO scans the fold table, wheel folds",
+  "cat": "B"
+ },
+ {
+  "name": "B-Hall",
+  "d": "saw + sub into a long, dark hall",
+  "cat": "B"
+ },
+ {
+  "name": "B-Sync",
+  "d": "hard-synced saw, envelope sweeps the slave",
+  "cat": "B"
+ },
+ {
+  "name": "B-Ring",
+  "d": "saw ring-modulated by a fifth, clean sub",
+  "cat": "B"
+ },
+ {
+  "name": "B-Tube",
+  "d": "detuned saws through tube drive, hot Polivoks",
+  "cat": "B"
+ },
+ {
+  "name": "B-Crush",
+  "d": "square + sub, 4-bit, decimated",
+  "cat": "B"
+ },
+ {
+  "name": "L-Metal",
+  "d": "envelope scans the metal table",
+  "cat": "L"
+ },
+ {
+  "name": "L-PPG",
+  "d": "digital + analog tables, S&H scan",
+  "cat": "L"
+ },
+ {
+  "name": "L-Sync",
+  "d": "classic sync lead: wheel and envelope sweep",
+  "cat": "L"
+ },
+ {
+  "name": "L-Bell",
+  "d": "ring-modulated triangles, bell decay",
+  "cat": "L"
+ },
+ {
+  "name": "L-Scream",
+  "d": "band-pass Polivoks, fuzz, aftertouch opens",
+  "cat": "L"
+ },
+ {
+  "name": "L-Hoover",
+  "d": "super saw + octave, pitch scoops into the note",
+  "cat": "L"
+ },
+ {
+  "name": "L-Square",
+  "d": "PWM pair, vibrato, light glide",
+  "cat": "L"
+ },
+ {
+  "name": "P-VoxPad",
+  "d": "formant scan, big dark reverb",
+  "cat": "P"
+ },
+ {
+  "name": "P-Glass",
+  "d": "soft-synced saw over a triangle, shimmer",
+  "cat": "P"
+ },
+ {
+  "name": "P-Warm",
+  "d": "super saw and sub octave, slow filter drift",
+  "cat": "P"
+ },
+ {
+  "name": "P-Choir",
+  "d": "detuned vocal tables, vibrato",
+  "cat": "P"
+ },
+ {
+  "name": "P-Dark",
+  "d": "band-pass drone, slow sweep, huge tail",
+  "cat": "P"
+ },
+ {
+  "name": "P-Evolve",
+  "d": "digital tables scanned by S&H and slow LFO",
+  "cat": "P"
+ },
+ {
+  "name": "P-Sweep",
+  "d": "slow resonant filter envelope over saws",
+  "cat": "P"
+ },
+ {
+  "name": "D-Kick",
+  "d": "triangle with a fast pitch drop, tube grit",
+  "cat": "D"
+ },
+ {
+  "name": "D-Snare",
+  "d": "triangle body + noise through band-pass",
+  "cat": "D"
+ },
+ {
+  "name": "D-Hat",
+  "d": "noise through a high band-pass, short",
+  "cat": "D"
+ },
+ {
+  "name": "D-Tom",
+  "d": "pitched triangle drum in a room",
+  "cat": "D"
+ },
+ {
+  "name": "D-Zap",
+  "d": "FM blip xor square, steep pitch dive",
+  "cat": "D"
+ },
+ {
+  "name": "Init",
+  "d": "saw + square + sub",
+  "cat": ""
+ }
+]

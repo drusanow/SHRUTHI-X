@@ -1,4 +1,4 @@
-// Shruthi BASS firmware: patch definition.
+// SHRUTHI X firmware (formerly Shruthi BASS): patch definition.
 //
 // A flat byte struct. Parameters are addressed by their byte offset
 // (NRPN number = offset), the same convention as YAM, so the sim tools work.
@@ -6,6 +6,9 @@
 //
 // v2 (stage 3): Shruthi-style modulation matrix (8 slots) and two LFOs
 // replace the v1 fixed LFO/velocity fields.
+// v3 (SHRUTHI X 1.0): oscillator operators (ring, xor, hard/soft sync) and
+// the Polivoks drive section (shaper curve, level into the filter, sample
+// rate and bit reduction), appended after the name.
 
 #ifndef BASS_PATCH_H_
 #define BASS_PATCH_H_
@@ -26,6 +29,36 @@ enum LfoShape {
   LFO_SAW_UP,
   LFO_SAMPLE_HOLD,
   LFO_LAST
+};
+
+// How osc 2 combines with osc 1 (osc 1 is the master / modulator).
+enum OscOperator {
+  OP_SUM,           // plain mix
+  OP_RING,          // osc 2 slot plays osc 1 x osc 2
+  OP_XOR,           // osc 2 slot plays osc 1 ^ osc 2 (digital, harsh)
+  OP_HARD_SYNC,     // osc 2 restarts with osc 1
+  OP_SOFT_SYNC,     // osc 2 restarts with osc 1 only in its second half-cycle
+  OP_RING_SYNC,     // hard sync, then ring modulated by osc 1
+  OP_LAST
+};
+
+// Sync of osc 3 to osc 1.
+enum Osc3Sync {
+  SYNC3_OFF,
+  SYNC3_HARD,
+  SYNC3_SOFT,
+  SYNC3_LAST
+};
+
+// Final curve of the waveshaper (after fold and drive), feeding the filter.
+enum DirtShape {
+  DIRT_CUBIC,       // soft clip (stage 1-3 behaviour)
+  DIRT_HARD,        // hard clip
+  DIRT_TUBE,        // asymmetric soft clip: even harmonics
+  DIRT_RECTIFY,     // full-wave rectifier: octave up, buzzy
+  DIRT_SINE,        // sine shaper: drive folds it around
+  DIRT_FUZZ,        // near-square fuzz
+  DIRT_LAST
 };
 
 enum FilterMode {
@@ -137,6 +170,13 @@ struct Patch {
   ModSlot mod[kNumModSlots];  // 44..67
 
   char name[8];               // 68..75
+
+  uint8_t osc_operator;       // 76  OscOperator (osc 2 against osc 1)
+  uint8_t osc3_sync;          // 77  Osc3Sync
+  uint8_t dirt_shape;         // 78  DirtShape
+  uint8_t filter_gain;        // 79  level into the Polivoks, 64 = unity, 127 = 2x (clips)
+  uint8_t decimate;           // 80  0 off, 1..15: hold each sample n + 1 times
+  uint8_t bits;               // 81  0 off, 1..7: bits removed from the output
 };
 
 static const uint8_t kPatchSize = sizeof(Patch);

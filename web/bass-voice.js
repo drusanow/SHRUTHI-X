@@ -1,4 +1,4 @@
-// Shruthi BASS real-time voice: the firmware's own engine and editor
+// SHRUTHI X real-time voice: the firmware's own engine and editor
 // (firmware/bass, compiled to WebAssembly by host/Makefile, bit-identical to
 // the AVR build in the simulator) plus a stand-in for the analog side:
 // resampling 39,216 Hz -> output rate, a 2-pole Polivoks-style filter and a
@@ -134,6 +134,7 @@ class BassVoice {
     if (force || lcd !== this.lastLcd) { m.lcd = lcd; this.lastLcd = lcd; }
     if (force || leds !== this.lastLeds) { m.leds = leds; this.lastLeds = leds; }
     if (force || lp !== this.lastLp) { m.lp = lp; this.lastLp = lp; }
+    if (force) m.cgram = Array.from(new Uint8Array(e.memory.buffer, e.bass_cgram(), 64));
     return m;
   }
 }

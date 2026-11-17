@@ -1,4 +1,4 @@
-// Shruthi BASS firmware: mono voice engine.
+// SHRUTHI X firmware: mono voice engine.
 
 #ifndef BASS_ENGINE_H_
 #define BASS_ENGINE_H_
@@ -19,6 +19,8 @@ class Engine {
   static void NoteOn(uint8_t note, uint8_t velocity);
   static void NoteOff(uint8_t note);
   static void AllNotesOff();
+  // Factory preset (bass/presets.cc), index 0..kNumPresets - 1.
+  static void LoadPreset(uint8_t index);
   static void PitchBend(uint16_t value);
   static void ModWheel(uint8_t value) { wheel_ = value; }
   static void Aftertouch(uint8_t value) { aftertouch_ = value; }

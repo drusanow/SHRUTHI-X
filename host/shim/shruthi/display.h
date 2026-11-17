@@ -1,4 +1,5 @@
-// Host shim: a plain 2x16 text buffer standing in for the LCD.
+// Host shim: a plain 2x16 text buffer standing in for the LCD, and the
+// LCD's custom character RAM.
 #ifndef SHRUTHI_DISPLAY_H_
 #define SHRUTHI_DISPLAY_H_
 #include "avrlib/base.h"
@@ -18,5 +19,19 @@ class Display {
   char text_[34];
 };
 extern Display display;
+// The HD44780 itself: only the custom character RAM (CGRAM) is modelled.
+class Lcd {
+ public:
+  static void SetCustomCharMapRes(const uint8_t* data, uint8_t n, uint8_t first) {
+    for (uint16_t i = 0; i < n * 8u; ++i) cgram_[(first * 8 + i) & 63] = data[i];
+  }
+  static void SetCustomCharMap(const uint8_t* data, uint8_t n, uint8_t first) {
+    SetCustomCharMapRes(data, n, first);
+  }
+  static uint8_t* cgram() { return cgram_; }
+ private:
+  static uint8_t cgram_[64];
+};
+extern Lcd lcd;
 }
 #endif

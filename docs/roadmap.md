@@ -22,6 +22,7 @@ Decided with David: rewrite as a bass synth — **3 fully featured oscillators, 
 - Stage 3 ✓ (sim-verified): Shruthi-style 8-slot modulation matrix + 2 LFOs (patch v2), bigger/darker reverb (1/8 rate, 1.5 kB, ~2.2 s tails), MIDI on RX interrupt, asm reverb output. Emulator ~2x faster (fastTimers) and streamed audio (fixes stutter), offline riff render.
 - Stage 3.1 ✓: real-time browser page: the bass firmware's own source compiled to WebAssembly (C twins for all asm), running in an AudioWorklet; bit-exact with the AVR build on every scenario (`make bass-bitexact`). The twin test found and fixed a register-aliasing bug in the asm reverb input (`VcaGroup`).
 - Stage 3.2 ✓: reverb rebuilt after Mutable Instruments' (Clouds/Rings/Elements): 4 diffusers + figure-of-eight loop, 470 ms, LFO-smeared, rounded arithmetic so tails fade instead of collapsing (2-3x longer), fixed RAM map, overload guard. Sim-verified.
+- SHRUTHI X 1.0 ✓ (sim-verified): renamed; oscillator operators (ring, xor, hard/soft sync, osc 3 sync); Polivoks drive section (6 curves, level into the filter, bits, decimate); 30 factory presets with B-/L-/P-/D- prefixes, LOAD page + Program Change; full-screen page names; boot splash.
 - Next: stage 4 (patch storage/browser, names, soft-takeover, CC map); then snappier envelopes, µ-law reverb memory.
 
 ## Earlier plan (YAM-based): new sounds, waveforms, UI

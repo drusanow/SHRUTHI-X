@@ -1,4 +1,4 @@
-// Shruthi BASS firmware: mono voice engine.
+// SHRUTHI X firmware: mono voice engine.
 
 #include "bass/engine.h"
 
@@ -10,6 +10,7 @@
 #include "bass/reverb.h"
 #include "bass/wavetable_osc.h"
 #include "bass/audio_io.h"
+#include "bass/presets.h"
 #include "shruthi/envelope.h"
 #include "shruthi/note_stack.h"
 #include "shruthi/oscillator.h"
@@ -97,6 +98,9 @@ static const prog_char init_patch[] PROGMEM = {
   SRC_ENV_FILTER, DST_NONE, 0,
   SRC_CONSTANT, DST_NONE, 0,
   'i', 'n', 'i', 't', ' ', ' ', ' ', ' ',
+  OP_SUM, SYNC3_OFF,  // osc operator, osc 3 sync
+  DIRT_CUBIC, 64,     // dirt shape, level into the filter (unity)
+  0, 0,               // decimate, bits
 };
 
 shruthi::Oscillator osc[kNumOsc];
@@ -148,13 +152,19 @@ static uint8_t* const osc_buffer[kNumOsc] = {
 };
 static uint8_t* const sub_buffer = mix_b + kAudioBlockSize;
 static uint8_t sync_none[kAudioBlockSize];
-static uint8_t sync_out[kAudioBlockSize];
+static uint8_t sync_out[kAudioBlockSize];    // osc 1 wraps (1 = wrapped)
 static int8_t dry[kAudioBlockSize];
+// While the oscillators render, two buffers that are only filled later in
+// the block (Mix) double as sync buffers: osc 1's wraps as soft sync (2),
+// and the unused sync output of osc 2 / 3.
+static uint8_t* const sync_soft = reinterpret_cast<uint8_t*>(dry);
+static uint8_t* const sync_dummy = mix_b + kAudioBlockSize;
 static void ShaperReset(uint8_t fold);
 static int8_t reverb_last;
 static uint32_t sub_phase;      // 8.16 fractional phase of the sub
 static uint32_t sub_increment;
 static bool reverb_active;
+static uint8_t reverb_pages_to_clear;  // > 0: tank muted, clearing
 
 /* static */
 void Engine::Init() {
@@ -180,6 +190,7 @@ void Engine::Init() {
   random_ = 128;
   digital_gain_ = digital_gain_target_ = 0;
   reverb_active = false;
+  reverb_pages_to_clear = 0;
   Reverb::Clear();
   ShaperReset(patch_.fold << 1);
 }
@@ -226,6 +237,12 @@ void Engine::AllNotesOff() {
   env_amp.Trigger(shruthi::RELEASE);
   env_flt.Trigger(shruthi::RELEASE);
   gate_ = 0;
+}
+
+/* static */
+void Engine::LoadPreset(uint8_t index) {
+  if (index >= kNumPresets) return;
+  memcpy_P(&patch_, preset_data[index], sizeof(Patch));
 }
 
 /* static */
@@ -421,7 +438,8 @@ void Engine::UpdateControl() {
     vca_ = 255;
     digital_gain_target_ = level;
     if (!reverb_active) {
-      Reverb::Clear();
+      reverb_pages_to_clear = kReverbPages;
+      reverb_last = 0;
       reverb_active = true;
     }
   } else {
@@ -431,15 +449,68 @@ void Engine::UpdateControl() {
   }
 }
 
+// Osc 2 slot := osc 1 x osc 2 (ring modulation), both u8 at a[0..39] /
+// a[40..79]: ((x - 128) * (y - 128)) >> 8, doubled; the one overflowing
+// product (-128 x -128) is clamped. ~18 cycles per sample.
+static void RingMod(uint8_t* a) {
+#ifdef __AVR__
+  uint8_t n = kBlock, x, y;
+  asm volatile(
+    "1: ld %[x], Z+"          "\n\t"
+    "ldd %[y], Z+39"          "\n\t"
+    "subi %[x], 0x80"         "\n\t"
+    "subi %[y], 0x80"         "\n\t"
+    "muls %[x], %[y]"         "\n\t"
+    "mov %[y], r1"            "\n\t"
+    "cpi %[y], 64"            "\n\t"
+    "brne 2f"                 "\n\t"
+    "ldi %[y], 63"            "\n\t"
+    "2: lsl %[y]"             "\n\t"
+    "subi %[y], 0x80"         "\n\t"
+    "std Z+39, %[y]"          "\n\t"
+    "dec %[n]"                "\n\t"
+    "brne 1b"                 "\n\t"
+    "clr r1"                  "\n\t"
+    : [x] "=&d" (x), [y] "=&d" (y), [n] "+r" (n), [a] "+z" (a)
+    :
+    : "r0", "memory");
+#else
+  // Host twin of the asm above (bit-exact).
+  for (uint8_t i = 0; i < kBlock; ++i) {
+    int8_t x = static_cast<int8_t>(a[i] ^ 0x80);
+    int8_t y = static_cast<int8_t>(a[i + kBlock] ^ 0x80);
+    int8_t hi = static_cast<int8_t>(static_cast<uint16_t>(x * y) >> 8);
+    if (hi == 64) hi = 63;
+    a[i + kBlock] = static_cast<uint8_t>(hi << 1) ^ 0x80;
+  }
+#endif
+}
+
+// Osc 2 slot := osc 1 XOR osc 2.
+static void XorMod(uint8_t* a) {
+  for (uint8_t i = 0; i < kBlock; ++i) {
+    a[i + kBlock] ^= a[i];
+  }
+}
+
 /* static */
 void Engine::RenderOscillators() {
   // Pitch modulation: full scale (+-16k) = +-16 semitones.
   int16_t base = pitch_value_ + pitch_bend_ + pitch_env_value_ +
       (mod_[DST_PITCH] >> 3);
+  const uint8_t op = patch_.osc_operator < OP_LAST ? patch_.osc_operator : OP_SUM;
+  const uint8_t sync3 = patch_.osc3_sync < SYNC3_LAST ? patch_.osc3_sync : SYNC3_OFF;
+  // Osc 1 runs as master / modulator whenever osc 2 or 3 uses it, even at
+  // level 0 (the classic silent-master sync sound).
+  const bool osc1_needed = op != OP_SUM || sync3 != SYNC3_OFF;
+  // Sync needs a YAM-rendered osc 1 (the wavetables report no wraps); osc 2
+  // and 3 follow it on every shape except the wavetables.
+  bool master_wraps = false;
+  uint8_t rendered = 0;
   for (uint8_t i = 0; i < kNumOsc; ++i) {
     const OscPatch& o = patch_.osc[i];
     uint8_t shape = o.shape < kNumShapes ? o.shape : 0;
-    if (!shape || !o.level) {
+    if (!shape || !(o.level || (i == 0 && osc1_needed))) {
       // Still advance the sub oscillator pitch from osc 1.
       if (i == 0) {
         uint24_t inc = PitchToIncrement(base);
@@ -457,6 +528,7 @@ void Engine::RenderOscillators() {
     }
     uint8_t param = Clamp7(o.param + ((mod_[DST_PARAM] + mod_[DST_PARAM_1 + i]) >> 7));
     uint8_t note = U15ShiftRight7(pitch);
+    rendered |= 1 << i;
     if (shape >= kFirstWavetableShape) {
       RenderWavetable(
           shape - kFirstWavetableShape, param, note,
@@ -464,14 +536,42 @@ void Engine::RenderOscillators() {
           increment.integral >> 8, &wt_state[i], osc_buffer[i]);
       continue;
     }
+    uint8_t* sync_in = sync_none;
+    if (master_wraps) {
+      uint8_t mode = SYNC3_OFF;
+      if (i == 1) {
+        mode = (op == OP_HARD_SYNC || op == OP_RING_SYNC) ? SYNC3_HARD :
+            (op == OP_SOFT_SYNC ? SYNC3_SOFT : SYNC3_OFF);
+      } else {
+        mode = sync3;
+      }
+      if (mode == SYNC3_HARD) sync_in = sync_out;
+      if (mode == SYNC3_SOFT) sync_in = sync_soft;
+    }
     osc[i].set_parameter(param);
     osc[i].Render(
         pgm_read_byte(shape_map + shape),
         note,
         increment,
-        sync_none,
-        sync_out,
+        sync_in,
+        i == 0 ? sync_out : sync_dummy,
         osc_buffer[i]);
+    if (i == 0) {
+      master_wraps = true;
+      if (op == OP_SOFT_SYNC || sync3 == SYNC3_SOFT) {
+        for (uint8_t j = 0; j < kAudioBlockSize; ++j) {
+          sync_soft[j] = sync_out[j] << 1;
+        }
+      }
+    }
+  }
+  // Operators on the osc 2 slot (osc 1 must have played this block).
+  if ((rendered & 3) == 3) {
+    if (op == OP_RING || op == OP_RING_SYNC) {
+      RingMod(mix_a);
+    } else if (op == OP_XOR) {
+      XorMod(mix_a);
+    }
   }
 }
 
@@ -550,60 +650,108 @@ static void RenderSub(uint8_t shape, uint8_t* out) {
 // declared in audio_io.h).
 #define shaper bass_shaper
 static uint8_t shaper_active;
-static uint8_t shaper_fold[2];
-static uint8_t shaper_drive[2];
-static uint8_t shaper_build_pos;  // next entry to build (wraps to 0 when done)
-static bool shaper_building;
 
 static inline int8_t SoftClip(int8_t x) {
   return pgm_read_byte(soft_clip + static_cast<uint8_t>(x ^ 0x80));
 }
 
-static uint8_t ShapeSample(uint8_t index, uint8_t fold, uint8_t drive_gain) {
+static inline int8_t Clip8(int16_t v) {
+  return v > 127 ? 127 : (v < -128 ? -128 : static_cast<int8_t>(v));
+}
+
+// Shaper settings baked into one table.
+struct ShaperKey {
+  uint8_t fold;
+  uint8_t drive_gain;   // 16 = 1x
+  uint8_t shape;        // DirtShape
+  uint8_t gain;         // level into the filter, 64 = unity
+  uint8_t bits;         // bits removed
+};
+
+static uint8_t ShapeSample(uint8_t index, const ShaperKey& k) {
   int8_t x = static_cast<int8_t>(index ^ 0x80);
-  if (fold) {
+  if (k.fold) {
     // Triangle folder: one fold period maps onto the 16-bit wrap.
-    uint16_t fold_gain = 128 + (static_cast<uint16_t>(fold) << 2);
+    uint16_t fold_gain = 128 + (static_cast<uint16_t>(k.fold) << 2);
     uint16_t w = static_cast<uint16_t>(
         static_cast<int16_t>(x) * fold_gain) + 0x4000;
     if (w & 0x8000) w = ~w;
     x = static_cast<uint8_t>(static_cast<uint16_t>(w << 1) >> 8) - 128;
   }
-  if (drive_gain != 16) {
-    int16_t y = S8U8Mul(x, drive_gain);  // soft clip input is y / 16
-    x = y >= 2032 ? 127 : (y < -2032 ? -128 : static_cast<int8_t>(y >> 4));
+  // Drive: y / 16 is the driven sample.
+  int16_t y = S8U8Mul(x, k.drive_gain);
+  int8_t c = y >= 2032 ? 127 : (y < -2032 ? -128 : static_cast<int8_t>(y >> 4));
+  int8_t out;
+  switch (k.shape) {
+    case DIRT_HARD:
+      out = c;
+      break;
+    case DIRT_TUBE:
+      // Negative half clips earlier: even harmonics, like a single-ended
+      // tube stage.
+      out = c >= 0 ? SoftClip(c) :
+          static_cast<int8_t>(S8U8MulShift8(SoftClip(Clip8((c * 3) >> 1)), 171));
+      break;
+    case DIRT_RECTIFY:
+      {
+        uint8_t m = c < 0 ? -c : c;   // 0..128
+        out = Clip8((static_cast<int16_t>(m) << 1) - 128);
+      }
+      break;
+    case DIRT_SINE:
+      // sin(pi/2 * driven / 128); the drive folds it round the circle.
+      // wav_res_sine is 0.5 - 0.5 cos, so sin(k) = 1 - 2 v[k - 64].
+      out = static_cast<int8_t>(
+          128 - pgm_read_byte(shruthi::wav_res_sine +
+                              static_cast<uint8_t>((y >> 5) + 192)));
+      break;
+    case DIRT_FUZZ:
+      out = Clip8(static_cast<int16_t>(c) * 12);
+      break;
+    default:
+      out = SoftClip(c);
+      break;
   }
-  return static_cast<uint8_t>(SoftClip(x)) ^ 0x80;
+  if (k.gain != 64) {
+    out = Clip8((static_cast<int16_t>(out) * k.gain) >> 6);
+  }
+  uint8_t u = static_cast<uint8_t>(out) ^ 0x80;
+  if (k.bits) {
+    u &= static_cast<uint8_t>(0xff << k.bits);
+  }
+  return u;
 }
 
-static void ShaperBuild(uint8_t table, uint8_t fold, uint8_t drive_gain,
-                        uint8_t from, uint8_t count) {
+static ShaperKey shaper_key[2];
+static uint8_t shaper_build_pos;  // next entry to build (wraps to 0 when done)
+static bool shaper_building;
+
+static void ShaperBuild(uint8_t table, uint8_t from, uint8_t count) {
   uint8_t* t = shaper[table] + from;
+  const ShaperKey& k = shaper_key[table];
   do {
-    *t++ = ShapeSample(from++, fold, drive_gain);
+    *t++ = ShapeSample(from++, k);
   } while (--count);
 }
 
-static void ShaperUpdate(uint8_t fold, uint8_t drive_gain, bool immediate) {
+static void ShaperUpdate(const ShaperKey& key, bool immediate) {
   uint8_t a = shaper_active;
   if (immediate) {
-    ShaperBuild(a, fold, drive_gain, 0, 0);  // count 0 = 256
-    shaper_fold[a] = fold;
-    shaper_drive[a] = drive_gain;
+    shaper_key[a] = key;
+    ShaperBuild(a, 0, 0);  // count 0 = 256
     shaper_building = false;
     return;
   }
   uint8_t b = a ^ 1;
   if (!shaper_building) {
-    if (fold == shaper_fold[a] && drive_gain == shaper_drive[a]) {
+    if (!memcmp(&key, &shaper_key[a], sizeof(ShaperKey))) {
       return;
     }
     shaper_building = true;
     shaper_build_pos = 0;
-    shaper_fold[b] = fold;
-    shaper_drive[b] = drive_gain;
+    shaper_key[b] = key;
   }
-  ShaperBuild(b, shaper_fold[b], shaper_drive[b], shaper_build_pos, 16);
+  ShaperBuild(b, shaper_build_pos, 16);
   shaper_build_pos += 16;
   if (shaper_build_pos == 0) {  // wrapped: all 256 entries done
     shaper_active = b;
@@ -613,7 +761,8 @@ static void ShaperUpdate(uint8_t fold, uint8_t drive_gain, bool immediate) {
 
 static void ShaperReset(uint8_t fold) {
   shaper_active = 0;
-  ShaperUpdate(fold, 16, true);
+  ShaperKey k = { fold, 16, DIRT_CUBIC, 64, 0 };
+  ShaperUpdate(k, true);
 }
 
 // Mixer: sums 4 sources (u8 samples; s8 contributions = (x - 128) * g / 256)
@@ -820,6 +969,27 @@ static inline __attribute__((always_inline)) void WetGroup(
 #endif
 }
 
+// Sample-rate reduction: each sample is held for n + 1 samples (n = 0 off),
+// counted across blocks.
+static uint8_t decimate_count;
+static uint8_t decimate_hold;
+static void Decimate(uint8_t* out, uint8_t n) {
+  if (!n) return;
+  if (n > 15) n = 15;
+  uint8_t count = decimate_count, hold = decimate_hold;
+  for (uint8_t i = 0; i < kAudioBlockSize; ++i) {
+    if (!count) {
+      hold = out[i];
+      count = n;
+    } else {
+      --count;
+    }
+    out[i] = hold;
+  }
+  decimate_count = count;
+  decimate_hold = hold;
+}
+
 /* static */
 void Engine::Mix() {
   // Gains are level (0..127): each source contributes at most half scale, so
@@ -839,14 +1009,21 @@ void Engine::Mix() {
 
   uint8_t fold = Clamp7(patch_.fold + (mod_[DST_FOLD] >> 7)) << 1;
   uint8_t drive = Clamp7(patch_.drive + (mod_[DST_DRIVE] >> 7)) << 1;
-  uint8_t drive_gain = 16 + U8U8MulShift8(U8U8MulShift8(drive, drive), 239);
-  ShaperUpdate(fold, drive_gain, false);
+  ShaperKey key;
+  key.fold = fold;
+  key.drive_gain = 16 + U8U8MulShift8(U8U8MulShift8(drive, drive), 239);
+  key.shape = patch_.dirt_shape < DIRT_LAST ? patch_.dirt_shape : DIRT_CUBIC;
+  key.gain = patch_.filter_gain;
+  key.bits = patch_.bits & 7;
+  ShaperUpdate(key, false);
   const uint8_t* page = shaper[shaper_active];
 
   uint8_t* out = audio_block();
+  uint8_t* const block = out;
   if (!reverb_active) {
     MixFour(mix_a, mix_b, out, page, g0, g1, g2, g3,
             noise_level, &noise_state);
+    Decimate(block, patch_.decimate);
     audio_commit_block();
     digital_gain_ = digital_gain_target_;
     return;
@@ -864,7 +1041,13 @@ void Engine::Mix() {
   Reverb::set_params(160 + ((patch_.reverb_decay * 85) >> 7),
                      255 - ((patch_.reverb_damp * 15) >> 3));
   uint8_t wet_gain = reverb_wet_;
-  const uint8_t shed = reverb_shed_;
+  uint8_t shed = reverb_shed_;
+  if (reverb_pages_to_clear) {
+    // Fresh tank: clear one page per block; the tank stays silent until
+    // it is clean.
+    Reverb::ClearPage(--reverb_pages_to_clear);
+    shed = 1;
+  }
   if (!shed) Reverb::UpdateLfos();
   // Digital VCA gain in 8.8 fixed point, 4 steps per block of
   // delta * 256 / 4: the last one lands exactly on the target.
@@ -888,6 +1071,7 @@ void Engine::Mix() {
   }
   reverb_last = wet;
   digital_gain_ = digital_gain_target_;
+  Decimate(block, patch_.decimate);
   audio_commit_block();
 }
 

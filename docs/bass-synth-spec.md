@@ -1,4 +1,6 @@
-# Shruthi BASS — firmware spec
+# SHRUTHI X — firmware spec
+
+(Formerly Shruthi BASS. The source stays in `firmware/bass/` and the make targets keep the `bass` name.)
 
 A from-scratch mono synth firmware for the Shruthi-1 with the Polivoks board. It has:
 
@@ -110,7 +112,21 @@ David: the reverb "still doesn't sound very big or dense"; asked for something l
 
 **Overload guard:** if playback is less than one block ahead when a block starts, that block skips the tank (wet holds 1 ms) instead of dropping samples. All normal scenarios: 0 glitches (sync above C4 + reverb now averages 20.1k). The documented overload (`t_mod_sync_hi/top`) glitches about half as often as before (157/229 vs 287/498 per 1.3 s). `fw_driver` traces skipped blocks (`BS`), so `make bass-bitexact` still compares sample for sample.
 
-## Patch (76 bytes, v2, NRPN number = byte offset)
+## SHRUTHI X 1.0
+
+David asked for: rename to SHRUTHI X; more oscillator mix options (ring, sum, hard and soft sync); 20 more presets covering bass, pads, leads and percussion, with category prefixes; full-screen page names; a load screen with an animation; more control over the Polivoks.
+
+**Oscillator operators** (patch byte 76, page mix → OPS `op2`): `sum`, `rng` ring (osc 2's slot plays osc 1 × osc 2, asm `RingMod`, ~18 cycles/sample), `xor`, `hsy` hard sync, `ssy` soft sync (restart only when the slave is in the second half of its cycle), `r+s` hard sync then ring. Byte 77 `sy3`: osc 3 sync to osc 1 (off/hard/soft). Osc 1 renders as master even at level 0. Sync uses YAM's existing per-sample sync buffers (they were wired to an all-zero buffer before), so it works on every shape except the wavetables. Verified: sync locks osc 2 to osc 1's period (356 vs 357 samples).
+
+**Polivoks drive section.** The board only takes cutoff, resonance and LP/BP from the firmware, so the new control is all pre-filter: byte 78 dirt shape (cubic, hard, tube, rectify, sine, fuzz), 79 level into the filter (64 = unity, up to 2x with clipping), 81 bit reduction (8 to 1 bits): all baked into the existing 256-entry shaper table, so they cost nothing per sample. Byte 80 decimate (sample-and-hold, 1-16x) ~8 cycles/sample when on. Pages: mix → DIRT (`drv fld shp bit`), filter → PVK (`mod gai drv dec`).
+
+**Presets:** 30 in flash (`tools/bass_presets.py`): 10 bass, 7 lead, 7 pad, 5 drums/percussion, init. Prefixes B- / L- / P- / D- (D for percussion, since P is pad). Loaded from fx → LOAD (knob or encoder chooses, push loads) or by MIDI Program Change 0-29. All 30 profiled in the simulator at a low and a high note: 0 glitches, heaviest P-Sweep 18.1k of 20.48k cycles.
+
+**UI:** page names drawn full screen for 0.5 s in a 4-row block font made of half-block custom characters (names: OSC1-3, MIX, OPS, DIRT, FILT, PVK, AMP, FENV, PTCH, LFO, MOD, VERB, LOAD). Power-on splash (1.6 s): a bar wipes across both rows and back, revealing "SHRUTHI" / "v1.0", and a two-cell diagonal X flashes. Any panel input skips it.
+
+**Also:** switching the reverb on (e.g. a preset change) now clears its 2 kB one page per block with the tank muted, instead of all at once (that overran a block: a click on preset change). RAM: the two new sync buffers reuse `dry` and the sub buffer; stack headroom ≥ 240 B. Flash 61.9 of 64.5 KB.
+
+## Patch (82 bytes, v3, NRPN number = byte offset)
 
 | Offsets | Fields |
 |---|---|
@@ -124,6 +140,8 @@ David: the reverb "still doesn't sound very big or dense"; asked for something l
 | 41–43 | reverb mix (0 = off, analog VCA), decay, damping |
 | 44–67 | modulation matrix: 8 × (source, destination, amount) |
 | 68–75 | name |
+| 76–77 | osc 2 operator (sum, ring, xor, hard sync, soft sync, ring + sync), osc 3 sync (off, hard, soft) |
+| 78–81 | dirt shape, level into the filter (64 = unity), decimate (0–15), bits removed (0–7) |
 
 ## UI
 

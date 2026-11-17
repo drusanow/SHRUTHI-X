@@ -1,5 +1,5 @@
-# Shruthi BASS firmware. Build from firmware/:  make -f bass/makefile
-VERSION        = 0.1
+# SHRUTHI X firmware (formerly Shruthi BASS). Build from firmware/:  make -f bass/makefile
+VERSION        = 1.0
 MCU_NAME       = 644
 TARGET         = bass
 PACKAGES       = avrlib bass

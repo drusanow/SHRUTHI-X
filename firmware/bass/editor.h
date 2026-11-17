@@ -1,9 +1,12 @@
-// Shruthi BASS firmware: page-based editor.
+// SHRUTHI X firmware: page-based editor.
 //
 // Six buttons = six page groups; pressing a button again steps through the
-// pages of its group. The four pots always edit the four parameters shown on
+// pages of its group, and each page announces itself with its name drawn
+// full screen. The four pots always edit the four parameters shown on
 // screen. The encoder nudges the focused parameter (the last pot moved);
-// click moves the focus, long press reloads the init patch.
+// click moves the focus, long press reloads the init patch. The LOAD page
+// browses the factory presets (pot or encoder to choose, click to load).
+// At power-on a short splash animation shows the name and version.
 
 #ifndef BASS_EDITOR_H_
 #define BASS_EDITOR_H_
@@ -23,6 +26,11 @@ enum ParamType {
   PT_MOD_SOURCE,
   PT_MOD_DESTINATION,
   PT_SLOT,
+  PT_OPERATOR,
+  PT_SYNC3,
+  PT_DIRT,
+  PT_BITS,
+  PT_PRESET,
 };
 
 // Offsets >= 0xf0 are not patch bytes: they address the modulation slot
@@ -32,6 +40,7 @@ static const uint8_t kOfsModSource = 0xf0;
 static const uint8_t kOfsModDestination = 0xf1;
 static const uint8_t kOfsModAmount = 0xf2;
 static const uint8_t kOfsModSlot = 0xff;
+static const uint8_t kOfsPreset = 0xfe;   // LOAD page: preset selection
 
 struct ParamDef {
   uint8_t offset;
@@ -59,6 +68,11 @@ class Editor {
   static uint8_t leds();
   // Values changed from outside the panel (MIDI): redraw at the next tick.
   static void MarkDirty() { dirty_ = true; }
+  // A preset was loaded from outside the panel (MIDI program change).
+  static void PresetLoaded(uint8_t index) {
+    preset_ = loaded_preset_ = index;
+    dirty_ = true;
+  }
 
  private:
   static void LoadPage();
@@ -66,7 +80,14 @@ class Editor {
   static void FormatValue(const ParamDef& p, uint8_t raw, char* out);
   static uint8_t Get(uint8_t offset);
   static void Set(uint8_t offset, uint8_t value);
+  static void RefreshSplash();
+  static void RefreshBigName();
+  static void RefreshLoadPage();
+  static void EndSplash();
   static uint8_t slot_;
+  static uint8_t preset_;
+  static uint8_t loaded_preset_;
+  static uint8_t splash_frame_;
 
   static uint8_t page_;
   static uint8_t focus_;

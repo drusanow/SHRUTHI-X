@@ -3,7 +3,7 @@
 #   make wasm     -> ../web/bass_engine.wasm and ../web/bass_engine.js (wasm2js
 #                    fallback for hosts that block WebAssembly; needs binaryen)
 FW = ../firmware
-SRC = bass_host.cc $(FW)/bass/engine.cc $(FW)/bass/editor.cc $(FW)/bass/wavetables.cc \
+SRC = bass_host.cc $(FW)/bass/engine.cc $(FW)/bass/editor.cc $(FW)/bass/wavetables.cc $(FW)/bass/presets.cc \
       $(FW)/shruthi/oscillator.cc $(FW)/shruthi/note_stack.cc $(FW)/shruthi/resources.cc \
       $(FW)/avrlib/random.cc
 HDRS = $(wildcard $(FW)/bass/*.h $(FW)/shruthi/*.h $(FW)/avrlib/*.h shim/*/*.h)

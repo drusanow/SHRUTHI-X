@@ -24,6 +24,28 @@ uint8_t user_wavetable[1];
 uint8_t user_wavetable[129 * 8 + 1];
 #endif
 
+#ifdef BASS_BUILD
+// SHRUTHI X: a sync byte of 1 is hard sync (always restart); 2 is soft
+// sync: restart only when the slave is in the second half of its cycle,
+// which keeps more of the slave's own pitch. 0 costs the same as before.
+#define SYNC_RESET(s) ((s) && (((s) & 1) || (phase.integral & 0x8000)))
+#define UPDATE_PHASE \
+  { uint8_t s_ = *sync_input_++; if (SYNC_RESET(s_)) { \
+    phase.integral = 0; \
+    phase.fractional = 0; \
+  } } \
+  phase = U24AddC(phase, phase_increment_int); \
+  *sync_output_++ = phase.carry; \
+
+#define UPDATE_PHASE_MORE_REGISTERS \
+  { uint8_t s_ = *sync_input++; if (SYNC_RESET(s_)) { \
+    phase.integral = 0; \
+    phase.fractional = 0; \
+  } } \
+  phase = U24AddC(phase, phase_increment_int); \
+  *sync_output++ = phase.carry; \
+
+#else
 #define UPDATE_PHASE \
   if (*sync_input_++) { \
     phase.integral = 0; \
@@ -40,6 +62,8 @@ uint8_t user_wavetable[129 * 8 + 1];
   } \
   phase = U24AddC(phase, phase_increment_int); \
   *sync_output++ = phase.carry; \
+
+#endif  // BASS_BUILD
 
 #define BEGIN_SAMPLE_LOOP \
   uint24c_t phase; \

@@ -150,7 +150,18 @@ static const uint8_t kReverbGroup = 10;
 class Reverb {
  public:
   static void Clear() {
-    for (uint16_t i = 0; i < kReverbSize; ++i) bass_reverb_mem[i] = 0;
+    for (uint8_t p = 0; p < kReverbPages; ++p) ClearPage(p);
+  }
+
+  // One page (256 bytes) at a time, so that switching the reverb on (a
+  // preset change) spreads the 2 kB clear over 8 blocks instead of
+  // overrunning one.
+  static void ClearPage(uint8_t page) {
+    int8_t* m = bass_reverb_mem + (static_cast<uint16_t>(page) << 8);
+    uint8_t i = 0;
+    do {
+      *m++ = 0;
+    } while (++i);
     lp_1_ = lp_2_ = 0;
   }
 

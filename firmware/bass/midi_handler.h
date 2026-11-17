@@ -1,4 +1,4 @@
-// Shruthi BASS firmware: MIDI message handling (shared by the AVR build and
+// SHRUTHI X firmware: MIDI message handling (shared by the AVR build and
 // the host/WebAssembly build).
 
 #ifndef BASS_MIDI_HANDLER_H_
@@ -7,6 +7,7 @@
 #include "avrlib/base.h"
 #include "bass/editor.h"
 #include "bass/engine.h"
+#include "bass/presets.h"
 #include "midi/midi.h"
 
 namespace bass {
@@ -31,6 +32,13 @@ struct MidiHandler : public midi::MidiDevice {
     Engine::PitchBend(value);
   }
   static void AllNotesOff(uint8_t channel) { Engine::AllNotesOff(); }
+  // Program change n loads factory preset n (bass/presets.cc).
+  static void ProgramChange(uint8_t channel, uint8_t program) {
+    if (program < kNumPresets) {
+      Engine::LoadPreset(program);
+      Editor::PresetLoaded(program);
+    }
+  }
   static void Aftertouch(uint8_t channel, uint8_t value) { Engine::Aftertouch(value); }
   static void Aftertouch(uint8_t channel, uint8_t note, uint8_t value) { Engine::Aftertouch(value); }
   static void AllSoundOff(uint8_t channel) { Engine::AllNotesOff(); }

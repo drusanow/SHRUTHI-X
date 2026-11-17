@@ -14,7 +14,7 @@ uint8_t bass_shaper[2][256] __attribute__((aligned(256)));
 volatile uint8_t bass_midi_rd, bass_midi_wr;
 }
 using namespace bass;
-static const uint16_t N = 1600;
+static const uint16_t N = 1800;
 uint8_t result[N];
 static uint16_t lcg = 7;
 static uint8_t R() { lcg = lcg * 25173 + 13849; return lcg >> 8; }
@@ -24,7 +24,12 @@ int main() {
   for (uint8_t rep = 0; rep < 8; ++rep) {
     for (uint8_t i = 0; i < 80; ++i) { a[i] = R(); b[i] = R(); }
     ShaperReset(rep * 30);
-    ShaperUpdate(rep * 30, 16 + rep * 20, true);
+    // Every dirt shape, with level and bit reduction (shaper is plain C on
+    // both, but the table feeds the MixFour asm).
+    ShaperKey key = { static_cast<uint8_t>(rep * 30), static_cast<uint8_t>(16 + rep * 20),
+                      static_cast<uint8_t>(rep % DIRT_LAST), static_cast<uint8_t>(40 + rep * 12),
+                      static_cast<uint8_t>(rep & 3) };
+    ShaperUpdate(key, true);
     MixFour(a, b, o, shaper[shaper_active], R() & 127, R() & 127, R() & 127, R() & 127,
             rep & 1 ? R() & 127 : 0, &ns);
     for (uint8_t i = 0; i < 40; ++i) result[k++] = o[i];
@@ -41,6 +46,10 @@ int main() {
       for (uint8_t i = 0; i < 20; ++i) result[k++] = o[i * 2];
     }
     for (uint8_t i = 0; i < 8; ++i) result[k++] = SatAddOut(R(), R());
+    // Ring modulator (osc 1 x osc 2 in place), including the -128 x -128 edge.
+    for (uint8_t i = 0; i < 80; ++i) a[i] = rep == 0 && i < 4 ? 0 : R();
+    RingMod(a);
+    for (uint8_t i = 40; i < 80; i += 2) result[k++] = a[i];
   }
   result[N - 2] = k >> 8; result[N - 1] = k;
 #ifdef __AVR__
