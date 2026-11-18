@@ -153,7 +153,7 @@ td code { white-space: nowrap; }
   <header class="top">
     <div>
       <h1>SHRUTHI <em>X</em></h1>
-      <p class="lede">Firmware 1.2 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', 34 factory presets and 24 slots for your own.</p>
+      <p class="lede">Firmware 1.3 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', 34 factory presets and 80 slots for your own.</p>
     </div>
     <div class="chips">
       <span class="chip" id="chip-fw">Loading firmware…</span>
@@ -165,7 +165,7 @@ td code { white-space: nowrap; }
 
   <div class="grid">
     <section class="panel" aria-label="Shruthi front panel">
-      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.2 · Polivoks</span></div>
+      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.3 · Polivoks</span></div>
       <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
 
       <div class="switches" id="switches"></div>
@@ -196,7 +196,7 @@ td code { white-space: nowrap; }
     <div class="side">
       <section class="card">
         <h2>Presets</h2>
-        <p class="muted">The 34 factory presets in the firmware, then your own: sounds saved on the SAVE page go to 24 user slots in the Shruthi's EEPROM (this page keeps them in your browser). A button sends MIDI Program Change, as a sequencer would (user slots are programs 35–58); on the Shruthi itself, press <b>load/save</b> for the LOAD page. Press Sound on, pick one, then play and tweak from the panel.</p>
+        <p class="muted">The 34 factory presets in the firmware, then your own: sounds saved on the SAVE page go to 80 user slots: U01–U24 in the processor's EEPROM, U25–U80 in the Shruthi's external EEPROM chip, as on YAM (this page keeps them in your browser). A button sends MIDI Program Change, as a sequencer would (user slots are programs 35–114); on the Shruthi itself, press <b>load/save</b> for the LOAD page. Press Sound on, pick one, then play and tweak from the panel.</p>
         <div class="presets" id="presets"></div>
         <div class="row-render">
           <button class="btn ghost" id="btn-render" type="button">Play a riff</button>
@@ -222,7 +222,7 @@ td code { white-space: nowrap; }
             </tbody>
           </table>
         </div>
-        <p class="note"><b>LOAD</b>: any knob or the encoder picks a factory preset (category on top: BASS, LEAD, PAD, PERC) or a user slot (USER, U01–U24); push loads it. <b>SAVE</b> (press load/save again; the write LED blinks): knob 1 picks the user slot (the screen says whether it is <code>new</code> or <code>used</code>), knob 2 moves the cursor through the name, knob 3 or the encoder changes the letter under it; push saves and returns to LOAD. Pressing load/save once more leaves without saving. <b>MIDI</b>: <code>chn</code> receive channel (<code>omn</code> or 1–16), <code>out</code> MIDI out (<code>off</code> or <code>thr</code>: soft thru of everything received), <code>prg</code> program change receive, <code>bnd</code> pitch-bend range in semitones. <b>SET</b>: <code>tun</code> fine tune (±64 = ±half a semitone), <code>oct</code> transpose ±2 octaves, <code>pot</code> knob mode (<code>jmp</code>: the value jumps to the knob; <code>snp</code>: the value waits until the knob passes it, as on YAM). Settings are saved as you change them.</p>
+        <p class="note"><b>LOAD</b>: any knob or the encoder picks a factory preset (category on top: BASS, LEAD, PAD, PERC) or a user slot (USER, U01–U80); push loads it. <b>SAVE</b> (press load/save again; the write LED blinks): knob 1 picks the user slot (the screen says whether it is <code>new</code> or <code>used</code>), knob 2 moves the cursor through the name, knob 3 or the encoder changes the letter under it; push saves and returns to LOAD. Pressing load/save once more leaves without saving. <b>MIDI</b>: <code>chn</code> receive channel (<code>omn</code> or 1–16), <code>out</code> MIDI out (<code>off</code> or <code>thr</code>: soft thru of everything received), <code>prg</code> program change receive, <code>bnd</code> pitch-bend range in semitones. <b>SET</b>: <code>tun</code> fine tune (±64 = ±half a semitone), <code>oct</code> transpose ±2 octaves, <code>pot</code> knob mode (<code>jmp</code>: the value jumps to the knob; <code>snp</code>: the value waits until the knob passes it, as on YAM). Settings are saved as you change them.</p>
         <p class="note">Matrix page: knob 4 (<code>slt</code>) picks one of 8 slots; knobs 1–3 set its source, destination and amount. Sources: <code>lf1 lf2</code> (LFOs), <code>enf ena</code> (filter and amp envelopes), <code>vel not whl aft bnd</code> (velocity, note, mod wheel, aftertouch, bend), <code>rnd</code> (per note), <code>noi</code>, <code>ofs</code> (constant). Destinations: pitch (<code>pit</code> all, <code>pt1</code>–<code>pt3</code>), oscillator parameter / wavetable scan (<code>prm</code> all, <code>pr1</code>–<code>pr3</code>), levels (<code>lv1</code>–<code>lv3 sub noi</code>), <code>cut res drv fld vca</code>, LFO rates <code>lr1 lr2</code> and reverb send <code>rvb</code>. On <code>vca</code> the amount is a depth, as on the original Shruthi: velocity → vca is velocity sensitivity.</p>
         <p class="note">Shapes on <code>shp</code>: saw, sqr, tri, csaw, mrph, ssaw, ssqr (sync), sfld, 3saw, fm, czrs, vosm, then ten wavetables: <code>wanl</code> analog, <code>whrm</code> harmonic, <code>wvoc</code> vocal, <code>wmtl</code> metal, <code>wfld</code> fold, <code>wdig</code> digital, and for leads and pads <code>wsyn</code> (a hard-sync sweep), <code>wres</code> (a resonant filter sweep), <code>wstr</code> (soft flute to bright bowed strings) and <code>wgls</code> (glassy, bell-like partials). On a wavetable, <code>prm</code> scans its 16 frames: route an envelope, LFO, wheel or aftertouch to <code>prm</code>/<code>pr1</code>–<code>pr3</code> in the matrix to animate it.</p>
       </section>
@@ -277,7 +277,7 @@ let factory;
 try { factory = bassEngineFactory(wasmBytes); }
 catch (err) { showError('Could not start the engine: ' + (err && err.message || err)); throw err; }
 const wasmModule = factory.module || null;
-$('chip-fw').textContent = 'SHRUTHI X v1.2 loaded';
+$('chip-fw').textContent = 'SHRUTHI X v1.3 loaded';
 $('chip-fw').classList.add('ok');
 
 function setEngineChip(t, cls) { const c = $('chip-engine'); c.textContent = t; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
@@ -597,7 +597,7 @@ function loadEeprom() {
     const t = localStorage.getItem(EE_KEY);
     if (!t) return null;
     const a = Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
-    return a.length === 2048 ? a : null;
+    return a.length === 2048 || a.length === 10240 ? a : null;
   } catch (e) { return null; }
 }
 let eeSig = '';
@@ -614,9 +614,12 @@ function onEeprom(bytes) {
   try { localStorage.setItem(EE_KEY, b64); } catch (e) { /* storage blocked: slots last until reload */ }
   userBox.replaceChildren();
   let n = 0;
-  for (let slot = 0; slot < 24; slot++) {
-    const base = 16 + slot * 82;
-    if (a[0] !== 0x58 || a[base] === 0xff) continue;
+  const extOk = a.length === 10240 && a[2048 + 0x1ff0] === 0x58;
+  for (let slot = 0; slot < 80; slot++) {
+    // U01-U24: internal EEPROM, empty = 0xff in byte 0; U25-U80: external,
+    // empty = 0xff in the first name byte.
+    const base = slot < 24 ? 16 + slot * 82 : 2048 + (slot - 24) * 82;
+    if (slot < 24 ? (a[0] !== 0x58 || a[base] === 0xff) : (!extOk || a[base + 68] === 0xff)) continue;
     let name = ''; for (let k = 0; k < 8; k++) name += String.fromCharCode(a[base + 68 + k]);
     userBox.append(presetButton(name.trim() || '(no name)', 'U' + String(slot + 1).padStart(2, '0') + ' · program ' + (35 + slot), 34 + slot));
     n++;

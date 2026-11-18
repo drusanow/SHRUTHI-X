@@ -10,7 +10,9 @@
 namespace bass {
 
 static const uint8_t kNumPresets = 34;
-extern const prog_uint8_t preset_data[kNumPresets][kPatchSize] PROGMEM;
+// Unpacks factory preset n into a patch.
+void ReadPreset(uint8_t n, uint8_t* patch);
+extern const prog_char preset_names[kNumPresets][8] PROGMEM;
 // 0 bass, 1 lead, 2 pad, 3 percussion, 4 init.
 extern const prog_uint8_t preset_category[kNumPresets] PROGMEM;
 

@@ -28,12 +28,14 @@ const BASS_BLOCK = 40;
 
 class BassVoice {
   // makeEngine() returns the exports of a fresh engine instance.
-  // eeprom: the firmware's 2 KB EEPROM (settings, user patches) to start
-  // from, e.g. kept in localStorage by the page.
+  // eeprom: the firmware's EEPROMs to start from, e.g. kept in localStorage
+  // by the page: 2 KB internal (settings, U01-U24), then optionally the
+  // 8 KB external 24LC64 (U25-U80).
   constructor(makeEngine, sampleRate, snapshot, eeprom) {
     const e = this.e = makeEngine();
     e.__wasm_call_ctors();
-    if (eeprom && eeprom.length === 2048) new Uint8Array(e.memory.buffer, e.bass_eeprom_data(), 2048).set(eeprom);
+    if (eeprom && eeprom.length >= 2048) new Uint8Array(e.memory.buffer, e.bass_eeprom_data(), 2048).set(eeprom.subarray(0, 2048));
+    if (eeprom && eeprom.length === 10240) new Uint8Array(e.memory.buffer, e.bass_ext_eeprom_data(), 8192).set(eeprom.subarray(2048));
     e.bass_init();
     if (snapshot) {
       const mem = new Uint8Array(e.memory.buffer), snap = new Uint8Array(snapshot);
@@ -141,7 +143,8 @@ class BassVoice {
     const ee = e.bass_eeprom_count();
     if (force || ee !== this.lastEe) {
       this.lastEe = ee;
-      m.eeprom = Array.from(new Uint8Array(e.memory.buffer, e.bass_eeprom_data(), 2048));
+      m.eeprom = Array.from(new Uint8Array(e.memory.buffer, e.bass_eeprom_data(), 2048))
+          .concat(Array.from(new Uint8Array(e.memory.buffer, e.bass_ext_eeprom_data(), 8192)));
     }
     return m;
   }

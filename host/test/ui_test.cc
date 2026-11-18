@@ -21,6 +21,7 @@ uint8_t bass_gate();
 uint8_t bass_get(uint8_t);
 const char* bass_lcd();
 uint8_t* bass_eeprom_data();
+uint8_t* bass_ext_eeprom_data();
 uint16_t bass_eeprom_count();
 }
 
@@ -37,9 +38,12 @@ static void Press(uint8_t sw) { bass_switch(sw); Run(600); }
 
 int main() {
   memset(bass_eeprom_data(), 0xff, 2048);
+  memset(bass_ext_eeprom_data(), 0x5a, 8192);  // e.g. old YAM data
   bass_init();
   Run(1700);  // splash
   Expect(bass_eeprom_data()[0] == 'X', "EEPROM formatted at boot");
+  Expect(bass_ext_eeprom_data()[0x1ff0] == 'X' && bass_ext_eeprom_data()[68] == 0xff &&
+         bass_ext_eeprom_data()[55 * 82 + 68] == 0xff, "external EEPROM formatted at boot");
 
   // LEDs: OSC1 left, OSC2 right, OSC3 both, then one LED per button.
   Expect(bass_leds() == 0x01, "OSC1 lights LED 1");
@@ -63,19 +67,19 @@ int main() {
   bass_click(0); Run(10);
   uint8_t metal_shape = bass_get(0);
   bass_pot(0, 127); Run(60); Lcd("LOAD last");
-  Expect(LcdHas("USER") && LcdHas("U24/24") && LcdHas("(empty)"), "user slots after the presets");
+  Expect(LcdHas("USER") && LcdHas("U80/80") && LcdHas("(empty)"), "user slots after the presets");
 
   // SAVE: rename to "Metal2" and store in U03.
   Press(5); Lcd("SAVE");
   Expect(LcdHas("SAVE TO U01  new"), "SAVE suggests the first free slot");
-  bass_pot(0, 2 * 128 / 24 + 1); Run(10);
+  bass_pot(0, 4); Run(10);
   bass_pot(1, 5 * 16 + 4); Run(10);   // cursor 5
   bass_encoder(55); Run(10);           // focus is chr: blank + 55 = "2"
   Lcd("SAVE edited");
   bass_click(0);
   Run(200);  // background EEPROM writes
   Lcd("after save");
-  Expect(LcdHas("U03/24") && LcdHas("saved") && LcdHas(">Metal"), "saved to U03, back on LOAD");
+  Expect(LcdHas("U03/80") && LcdHas("saved") && LcdHas(">Metal"), "saved to U03, back on LOAD");
   const uint8_t* ee = bass_eeprom_data() + 16 + 2 * 82;
   Expect(ee[0] == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "slot 3 in EEPROM");
   printf("     name in EEPROM: '%.8s'\n", (const char*)ee + 68);
@@ -87,6 +91,24 @@ int main() {
   Expect(bass_get(0) == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "program change 36 loads U03");
   bass_midi(0xc0); bass_midi(34 + 5); Run(10);
   Expect(bass_get(0) == metal_shape, "program change to an empty slot is ignored");
+
+  // External slot: save the current sound (Metal2 from U03) to U30.
+  Press(5);  // SAVE
+  bass_pot(0, 29 * 128 / 80 + 1); Run(80); Lcd("SAVE U30");
+  Expect(LcdHas("SAVE TO U30  new"), "U30 is free");
+  bass_click(0); Run(200); Lcd("after save U30");
+  const uint8_t* ex = bass_ext_eeprom_data() + 5 * 82;
+  Expect(ex[0] == metal_shape && memcmp(ex + 68, "Metal", 5) == 0, "U30 in the external EEPROM");
+  Expect(LcdHas("U30/80") && LcdHas("saved"), "LOAD shows U30 saved");
+  bass_midi(0xc0); bass_midi(0); Run(10);
+  bass_midi(0xc0); bass_midi(34 + 29); Run(10);
+  Expect(bass_get(0) == metal_shape, "program change 63 loads U30");
+  bass_encoder(1); Run(80); Lcd("U31");
+  Expect(LcdHas("U31/80") && LcdHas("(empty)"), "U31 empty");
+  bass_encoder(-1); Run(80); Lcd("U30 browse");
+  Expect(LcdHas(">Metal"), "U30 name read back");
+  Press(5); Press(5); Press(5);  // SAVE MIDI SET -> LOAD
+  Press(5);
 
   // MIDI page: channel 2 ignores channel 1.
   Press(5); Press(5); Lcd("MIDI");

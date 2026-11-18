@@ -20,7 +20,7 @@ using namespace avrlib;
 /* static */ uint8_t Panel::adc_warm_up_cycles_;
 /* static */ int16_t Panel::adc_values_[4];
 /* static */ int8_t Panel::adc_thresholds_[4];
-/* static */ EventQueue<> Panel::queue_;
+/* static */ EventQueue<16> Panel::queue_;
 /* static */ Adc Panel::adc_;
 /* static */ SpiMaster<IOEnableLine, MSB_FIRST, 4> Panel::io_;
 /* static */ RotaryEncoder<EncoderALine, EncoderBLine, EncoderClickLine>

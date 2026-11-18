@@ -74,35 +74,8 @@ static const prog_uint8_t source_bipolar[SRC_LAST] PROGMEM = {
   1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0,
 };
 
-static const prog_char init_patch[] PROGMEM = {
-  // osc: shape, param, range, detune, level
-  1, 0, 0, 0, 100,
-  2, 64, -12, 3, 70,
-  0, 0, 0, 0, 0,
-  60, 0, 0,          // sub level, sub shape, noise
-  0, 0,              // drive, fold
-  40, 20, 30, 64, FILTER_LP,
-  0, 50, 100, 20,    // amp ADSR
-  0, 45, 20, 30,     // filter ADSR
-  0, 60,             // pitch env, decay
-  0, 1,              // glide, legato
-  60, LFO_TRIANGLE,  // LFO 1
-  30, LFO_SINE,      // LFO 2
-  0, 80, 90,         // reverb mix, decay, damp
-  // modulation matrix: source, destination, amount
-  SRC_VELOCITY, DST_CUTOFF, 20,
-  SRC_VELOCITY, DST_VCA, 16,
-  SRC_LFO_1, DST_PITCH, 0,
-  SRC_WHEEL, DST_PARAM, 0,
-  SRC_LFO_2, DST_PARAM, 0,
-  SRC_AFTERTOUCH, DST_CUTOFF, 0,
-  SRC_ENV_FILTER, DST_NONE, 0,
-  SRC_CONSTANT, DST_NONE, 0,
-  'i', 'n', 'i', 't', ' ', ' ', ' ', ' ',
-  OP_SUM, SYNC3_OFF,  // osc operator, osc 3 sync
-  DIRT_CUBIC, 64,     // dirt shape, level into the filter (unity)
-  0, 0,               // decimate, bits
-};
+// The init patch is the last factory preset ("Init", tools/bass_presets.py
+// INIT): one copy in flash.
 
 shruthi::Oscillator osc[kNumOsc];
 static WavetableState wt_state[kNumOsc];
@@ -169,7 +142,7 @@ static uint8_t reverb_pages_to_clear;  // > 0: tank muted, clearing
 
 /* static */
 void Engine::Init() {
-  memcpy_P(&patch_, init_patch, sizeof(Patch));
+  ReadPreset(kNumPresets - 1, reinterpret_cast<uint8_t*>(&patch_));
   note_stack.Init();
   env_amp.Init();
   env_flt.Init();
@@ -243,7 +216,7 @@ void Engine::AllNotesOff() {
 /* static */
 void Engine::LoadPreset(uint8_t index) {
   if (index >= kNumPresets) return;
-  memcpy_P(&patch_, preset_data[index], sizeof(Patch));
+  ReadPreset(index, reinterpret_cast<uint8_t*>(&patch_));
 }
 
 /* static */

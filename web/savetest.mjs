@@ -49,9 +49,19 @@ await page.waitForTimeout(300);
 await page.locator('.panel').screenshot({ path: 'save_panel_save.png' });
 await page.click('#enc-c'); await page.waitForTimeout(800);
 console.log(JSON.stringify(await lcd()));
-check((await lcd()).includes('U01/24') && (await lcd()).includes('>Hoover2') && (await lcd()).includes('saved'), 'saved to U01');
+check((await lcd()).includes('U01/80') && (await lcd()).includes('>Hoover2') && (await lcd()).includes('saved'), 'saved to U01');
 check((await page.evaluate(() => window.__bassUserSlots)) === 1, 'user list shows 1 slot');
 check(await page.locator('.presets button:has(b:text-is("Hoover2"))').count() === 1, 'Hoover2 button in the user list');
+// The same sound to U30 (external EEPROM).
+await press('loadsave');
+await pot(0, 47); await page.waitForTimeout(200);
+console.log(JSON.stringify(await lcd()));
+check((await lcd()).startsWith('SAVE TO U30  new'), 'SAVE to U30 (external)');
+await page.click('#enc-c'); await page.waitForTimeout(800);
+check((await lcd()).includes('U30/80') && (await lcd()).includes('saved'), 'saved to U30');
+check((await page.evaluate(() => window.__bassUserSlots)) === 2, 'user list shows 2 slots');
+await press('loadsave'); await press('loadsave'); await press('loadsave');  // SAVE MIDI SET
+await press('loadsave');  // LOAD
 // MIDI page: channel 5, then reload.
 await press('loadsave'); await press('loadsave');
 await pot(0, 39);
@@ -60,7 +70,7 @@ check((await lcd()).includes('chn') && (await lcd()).includes('  5 '), 'channel 
 await page.waitForTimeout(600);
 await page.reload();
 await page.waitForTimeout(2400);
-check((await page.evaluate(() => window.__bassUserSlots)) === 1, 'user slot survives a reload');
+check((await page.evaluate(() => window.__bassUserSlots)) === 2, 'user slots (internal and external) survive a reload');
 await press('loadsave'); await press('loadsave'); await press('loadsave');
 console.log(JSON.stringify(await lcd()));
 check((await lcd()).includes('  5 '), 'channel survives a reload');

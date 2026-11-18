@@ -320,8 +320,8 @@ void Editor::LoadPage() {
     if (loaded_preset_ >= kNumPresets && loaded_preset_ < kNumPrograms) {
       save_slot_ = loaded_preset_ - kNumPresets;
     } else {
-      for (uint8_t i = 0; i < kNumUserSlots; ++i) {
-        if (Storage::user_slot_empty(i)) {
+      for (uint8_t i = 0; i < kNumInternalSlots; ++i) {
+        if (Storage::slot_state(i) == SLOT_EMPTY) {
           save_slot_ = i;
           break;
         }
@@ -472,7 +472,7 @@ void Editor::OnEncoder(int8_t increment) {
 void Editor::OnClick(uint8_t long_press) {
   EndSplash();
   if (page_ == kSavePage) {
-    if (!long_press) {
+    if (!long_press && Storage::slot_state(save_slot_) != SLOT_NA) {
       Storage::SaveUser(save_slot_);
       preset_ = loaded_preset_ = kNumPresets + save_slot_;
       page_ = kLoadPage;
@@ -580,13 +580,13 @@ void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
   if (negative && pos) out[pos - 1] = '-';
 }
 
-// Splash: "SHRUTHI X v1.2". A block wipe crosses the screen and returns,
+// Splash: "SHRUTHI X v1.3". A block wipe crosses the screen and returns,
 // revealing the name; then the big X flashes.
 /* static */
 void Editor::RefreshSplash() {
   char line[2][17];
   memcpy_P(line[0], PSTR("  SHRUTHI       "), 17);
-  memcpy_P(line[1], PSTR("    v1.2        "), 17);
+  memcpy_P(line[1], PSTR("    v1.3        "), 17);
   uint8_t f = splash_frame_;
   bool show_x = f < 32 || f >= 56 || ((f - 32) & 4);
   if (show_x) {
@@ -645,20 +645,24 @@ void Editor::RefreshLoadPage() {
   if (user) {
     n = preset_ - kNumPresets;
     total = kNumUserSlots;
-    empty = Storage::user_slot_empty(n);
+    uint8_t state = Storage::slot_state(n);
+    empty = state != SLOT_USED;
     if (saved_ && preset_ == loaded_preset_) {
       memcpy(name, Engine::patch().name, 8);  // may still be writing
-    } else if (empty) {
-      memcpy_P(name, PSTR("(empty) "), 8);
-    } else {
+      empty = false;
+    } else if (state == SLOT_USED) {
       Storage::ReadUserName(n, name);
+    } else {
+      // (empty), (n/a) without the external EEPROM, blank while reading.
+      memcpy_P(name, state == SLOT_EMPTY ? PSTR("(empty) ") :
+               state == SLOT_NA ? PSTR("(n/a)   ") : PSTR("        "), 8);
     }
     line[10] = 'U';
   } else {
     n = preset_;
     total = kNumPresets;
     cat = pgm_read_byte(&preset_category[n]);
-    memcpy_P(name, preset_data[n] + __builtin_offsetof(Patch, name), 8);
+    memcpy_P(name, preset_names[n], 8);
   }
   memcpy_P(line, category_names[cat < 6 ? cat : 4], 4);
   if (!line[3]) line[3] = ' ';  // "PAD"
@@ -687,8 +691,10 @@ void Editor::RefreshSavePage() {
   line[16] = '\0';
   memcpy_P(line, PSTR("SAVE TO U00  new"), 16);
   PutTwoDigits(line + 9, save_slot_ + 1);
-  if (!Storage::user_slot_empty(save_slot_)) {
-    memcpy_P(line + 12, PSTR("used"), 4);
+  uint8_t state = Storage::slot_state(save_slot_);
+  if (state != SLOT_EMPTY) {
+    memcpy_P(line + 12, state == SLOT_USED ? PSTR("used") :
+             state == SLOT_NA ? PSTR(" n/a") : PSTR("    "), 4);
   }
   display.Print(0, line);
   memset(line, ' ', 16);

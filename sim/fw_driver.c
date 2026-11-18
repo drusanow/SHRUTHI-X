@@ -12,6 +12,49 @@
 #include "simavr/sim_irq.h"
 #include "simavr/sim_interrupts.h"
 #include "simavr/sim_io.h"
+#include "simavr/avr_twi.h"
+
+// EXT=<8 KB file>: a 24LC64 on the TWI (address 0x50, 16-bit addresses,
+// 32-byte pages, no acknowledge for 5 ms after a write), loaded from the
+// file and written back to EXTOUT (if set) at the end.
+static struct {
+  avr_t* avr; avr_irq_t* irq; uint8_t ee[8192];
+  int selected, index, wrote; uint16_t reg; unsigned long long busy_until;
+  unsigned writes, nacks;
+} ext;
+static void ext_hook(struct avr_irq_t* irq, uint32_t value, void* param) {
+  avr_twi_msg_irq_t v; v.u.v = value;
+  if (v.u.twi.msg & TWI_COND_STOP) {
+    if (ext.selected && ext.wrote) ext.busy_until = ext.avr->cycle + 100000ULL;  // 5 ms
+    ext.selected = 0; ext.index = 0; ext.wrote = 0;
+  }
+  if (v.u.twi.msg & TWI_COND_START) {
+    ext.selected = 0; ext.index = 0;
+    if ((v.u.twi.addr & 0xfe) == 0xa0) {
+      if (ext.avr->cycle < ext.busy_until) { ++ext.nacks; return; }
+      ext.selected = v.u.twi.addr;
+      avr_raise_irq(ext.irq + TWI_IRQ_INPUT, avr_twi_irq_msg(TWI_COND_ACK, ext.selected, 1));
+    }
+  }
+  if (!ext.selected) return;
+  if (v.u.twi.msg & TWI_COND_WRITE) {
+    avr_raise_irq(ext.irq + TWI_IRQ_INPUT, avr_twi_irq_msg(TWI_COND_ACK, ext.selected, 1));
+    if (ext.index < 2) {
+      ext.reg = (ext.reg << 8) | v.u.twi.data;
+      if (ext.index == 1) ext.reg &= 8191;
+    } else {
+      // Page write: the address wraps within the 32-byte page.
+      ext.ee[ext.reg] = v.u.twi.data; ++ext.writes; ext.wrote = 1;
+      ext.reg = (ext.reg & ~31) | ((ext.reg + 1) & 31);
+    }
+    ext.index++;
+  }
+  if (v.u.twi.msg & TWI_COND_READ) {
+    uint8_t d = ext.ee[ext.reg]; ext.reg = (ext.reg + 1) & 8191;
+    avr_raise_irq(ext.irq + TWI_IRQ_INPUT, avr_twi_irq_msg(TWI_COND_READ, ext.selected, d));
+    ext.index++;
+  }
+}
 
 typedef struct { unsigned long t; int n; unsigned char b[64]; } Ev;
 
@@ -39,6 +82,20 @@ int main(int argc, char** argv) {
   avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0'), &flags);
   avr_irq_t* rx = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), UART_IRQ_INPUT);
   if (!getenv("SLOWSPI")) avr_register_io_write(avr, 0x4e, spdr_write, NULL);
+  if (getenv("EXT")) {
+    FILE* ef = fopen(getenv("EXT"), "rb");
+    memset(ext.ee, 0xff, sizeof ext.ee);
+    if (ef) { fread(ext.ee, 1, sizeof ext.ee, ef); fclose(ef); }
+    ext.avr = avr;
+    static const char* names[2] = { "ext.out", "ext.in" };
+    ext.irq = avr_alloc_irq(&avr->irq_pool, 0, 2, names);
+    avr_irq_register_notify(ext.irq + TWI_IRQ_OUTPUT, ext_hook, NULL);
+    avr_connect_irq(ext.irq + TWI_IRQ_INPUT, avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_INPUT));
+    avr_connect_irq(avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_OUTPUT), ext.irq + TWI_IRQ_OUTPUT);
+  }
+  // POKES="ms:addr=val,addr=val,..." (hex addresses and values) at ms.
+  unsigned long long pokes_at = 0; char pokes[512] = "";
+  if (getenv("POKES")) { pokes_at = strtoull(getenv("POKES"), 0, 10) * 20000ULL; snprintf(pokes, sizeof pokes, "%s", strchr(getenv("POKES"), ':') + 1); }
 
   unsigned pb = strtoul(argv[2], 0, 16) / 2;   // word address -> pc is byte addr in simavr
   pb = strtoul(argv[2], 0, 16);
@@ -73,7 +130,7 @@ int main(int argc, char** argv) {
   int ei = 0, bi = 0; unsigned long long next_byte = 0;
   unsigned long long in_pb = 0; uint16_t sp_entry = 0; int inside = 0;
   unsigned long long pb_total = 0, pb_max = 0, pb_sum = 0, pb_n = 0;
-  unsigned long long measure_from = 0;
+  unsigned long long measure_from = 0, first_settle = ~0ULL;
   unsigned glitches = 0; uint8_t last_g = avr->data[gaddr];
   unsigned long long last_glitch_cycle = 0;
   // TRACE=<file>: log every Engine::ProcessBlock entry ("B") and every MIDI
@@ -90,7 +147,7 @@ int main(int argc, char** argv) {
     if (ei < nev && avr->cycle >= ev[ei].t * 20000ULL && avr->cycle >= next_byte) {
       avr_raise_irq(rx, ev[ei].b[bi++]);
       next_byte = avr->cycle + 6400;
-      if (bi == ev[ei].n) { bi = 0; ++ei; if (ei == nev) measure_from = avr->cycle + 20000000ULL / 10; }
+      if (bi == ev[ei].n) { bi = 0; ++ei; if (ei == nev) { measure_from = avr->cycle + 20000000ULL / 10; if (first_settle != ~0ULL && measure_from < first_settle) measure_from = first_settle; } }
     }
     if (avr->cycle >= next_tick) {
       next_tick += 512;
@@ -101,6 +158,13 @@ int main(int argc, char** argv) {
       }
     }
     if (next_t1 && avr->cycle >= next_t1) { next_t1 = 0; if (avr->data[0x6f] & 1) avr_raise_interrupt(avr, t1ovf); }
+    if (pokes_at && avr->cycle >= pokes_at) {
+      pokes_at = 0;
+      for (char* q = pokes; q && *q; ) {
+        unsigned a, v; if (sscanf(q, "%x=%x", &a, &v) == 2) avr->data[a] = v;
+        q = strchr(q, ','); if (q) ++q;
+      }
+    }
     if (poke_addr && avr->cycle >= 30000000ULL) { avr->data[poke_addr] = poke_val; poke_addr = 0; }
     if (spi_done_at && avr->cycle >= spi_done_at) { avr->data[0x4d] |= 0x80; spi_done_at = 0; }
     int st = avr_run(avr);
@@ -112,7 +176,16 @@ int main(int argc, char** argv) {
       while (trace_last_rd != r) { fprintf(trace, "M %02x\n", avr->data[trace_buf + trace_last_rd]); trace_last_rd = (trace_last_rd + 1) & 31; }
     }
     if (avr->cycle > 1000000ULL && sp < min_sp) min_sp = sp;
-    if (!inside && avr->pc == pb) { ++pb_total; inside = 1; in_pb = avr->cycle; sp_entry = sp; }
+    if (!inside && avr->pc == pb) {
+      if (!pb_total) {
+        fprintf(stderr, "first block at %.1f ms\n", avr->cycle / 20000.0);
+        // Measure from 0.3 s after the audio starts at the earliest (the
+        // ring starts empty; a long power-on must not count as glitches).
+        unsigned long long settle = avr->cycle + 6000000ULL;
+        if (measure_from && measure_from < settle) measure_from = settle;
+        first_settle = settle;
+      }
+      ++pb_total; inside = 1; in_pb = avr->cycle; sp_entry = sp; }
     else if (inside && sp > sp_entry) {
       inside = 0;
       if (getenv("DBG") && avr->cycle > 30000000ULL) fprintf(stderr, "D %llu sp=%x\n", avr->cycle - in_pb, sp_entry);
@@ -131,7 +204,11 @@ int main(int argc, char** argv) {
     }
   }
   if (hist) for (int i = 0; i < 32768; ++i) if (hist[i]) fprintf(stderr, "PC %04x %llu\n", i * 2, hist[i]);
-  if (getenv("DUMP")) { unsigned da = strtoul(getenv("DUMP"), 0, 16); fprintf(stderr, "DUMP"); for (int i = 0; i < 40; ++i) fprintf(stderr, " %02x", avr->data[da + i]); fprintf(stderr, "\n"); }
+  if (getenv("EXT")) {
+    fprintf(stderr, "EXT writes=%u busy_nacks=%u\n", ext.writes, ext.nacks);
+    if (getenv("EXTOUT")) { FILE* ef = fopen(getenv("EXTOUT"), "wb"); fwrite(ext.ee, 1, sizeof ext.ee, ef); fclose(ef); }
+  }
+  if (getenv("DUMP")) { unsigned da = strtoul(getenv("DUMP"), 0, 16); int dn = getenv("DUMPN") ? atoi(getenv("DUMPN")) : 40; fprintf(stderr, "DUMP"); for (int i = 0; i < dn; ++i) fprintf(stderr, " %02x", avr->data[da + i]); fprintf(stderr, "\n"); }
   if (getenv("LCD")) { unsigned la = strtoul(getenv("LCD"), 0, 16); fprintf(stderr, "LCD|"); for (int i = 0; i < 32; ++i) { unsigned char ch = avr->data[la + i]; fputc(ch >= 32 && ch < 127 ? ch : '.', stderr); if (i == 15) fprintf(stderr, "|\nLCD|"); } fprintf(stderr, "|\n"); }
   printf("min_sp=%04x pb_total=%llu final_pc=%04x ", min_sp, pb_total, avr->pc); printf("sim_ms=%.0f events_sent=%d/%d blocks=%llu pb_avg=%llu pb_max=%llu budget=20480 glitches=%u\n",
          avr->cycle / 20000.0, ei, nev, pb_n, pb_n ? pb_sum / pb_n : 0, pb_max, glitches);

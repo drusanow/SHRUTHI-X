@@ -77,7 +77,7 @@ class Panel {
   static int16_t adc_values_[4];
   static int8_t adc_thresholds_[4];
 
-  static EventQueue<> queue_;
+  static EventQueue<16> queue_;  // 16 events are plenty (RAM)
   static Adc adc_;
   static SpiMaster<IOEnableLine, MSB_FIRST, 4> io_;
   static RotaryEncoder<EncoderALine, EncoderBLine, EncoderClickLine> encoder_;

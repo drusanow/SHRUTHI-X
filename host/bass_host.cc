@@ -32,6 +32,7 @@ volatile uint8_t bass_midi_thru;
 // from localStorage before bass_init and saves it when bass_eeprom_writes
 // changes.
 uint8_t bass_eeprom[2048];
+uint8_t bass_ext_eeprom[8192];   // the 24LC64 (user slots U25-U80)
 uint16_t bass_eeprom_writes;
 }
 
@@ -115,5 +116,6 @@ EXPORT void bass_set(uint8_t offset, uint8_t value) {
   Editor::MarkDirty();
 }
 EXPORT uint8_t* bass_eeprom_data() { return bass_eeprom; }
+EXPORT uint8_t* bass_ext_eeprom_data() { return bass_ext_eeprom; }
 EXPORT uint16_t bass_eeprom_count() { return bass_eeprom_writes; }
 EXPORT uint8_t bass_gate() { return Engine::gate(); }
