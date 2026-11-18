@@ -139,7 +139,11 @@ class BassVoice {
     if (force || lcd !== this.lastLcd) { m.lcd = lcd; this.lastLcd = lcd; }
     if (force || leds !== this.lastLeds) { m.leds = leds; this.lastLeds = leds; }
     if (force || lp !== this.lastLp) { m.lp = lp; this.lastLp = lp; }
-    if (force) m.cgram = Array.from(new Uint8Array(e.memory.buffer, e.bass_cgram(), 64));
+    // The page-name letters are loaded into the LCD's custom characters per
+    // page: send them whenever they change.
+    const cg = Array.from(new Uint8Array(e.memory.buffer, e.bass_cgram(), 64));
+    const cgKey = cg.join(',');
+    if (force || cgKey !== this.lastCg) { this.lastCg = cgKey; m.cgram = cg; }
     const ee = e.bass_eeprom_count();
     if (force || ee !== this.lastEe) {
       this.lastEe = ee;

@@ -40,6 +40,7 @@ namespace shruthi {
 Display display;
 Lcd lcd;
 uint8_t Lcd::cgram_[64];
+uint8_t Lcd::address_;
 }
 
 static uint32_t host_blocks;

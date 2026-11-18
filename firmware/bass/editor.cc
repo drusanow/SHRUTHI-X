@@ -131,92 +131,110 @@ static const PageDef pages[kNumPages] PROGMEM = {
     { 0, PT_NONE, 0, 0, "   " } } },
 };
 
-// ---- Custom characters (CGRAM), defined once at power-on -------------
-// A 2-row big font in the style of the classic HD44780 big fonts: letters
-// 3 cells wide (M, V 4; X 2) built from 8 custom segments plus the ROM full
-// block. Rounded top corners, bars for the top, bottom and middle strokes,
-// and two diagonals so that M, N, V, K and X read as letters. Printed as
-// codes 8..15 (code 0 would end the string).
-enum BigSegment {
-  _S = ' ',
-  FB = 0xff,  // full block (HD44780 ROM)
-  LT = 8,     // rounded top-left corner
-  UB,         // upper bar
-  RT,         // rounded top-right corner
-  LB,         // lower bar
-  UM,         // upper bar + top half of the middle bar
-  LM,         // bottom half of the middle bar + lower bar
-  DL,         // diagonal, top-left to bottom-right
-  DR,         // diagonal, top-right to bottom-left
+// ---- Page names: a tall solid pixel font in custom characters ----------
+// Each letter is 1 character wide and 2 rows tall: a 5 x 7 design with every
+// row doubled (dot rows 1-14 of the 16). The 8 custom characters (CGRAM,
+// printed as codes 8..15, as code 0 would end the string) form 4 pairs, top
+// and bottom half of one letter each, so a name has up to 4 letters. The
+// letters a page name needs are written to the LCD when the page opens, in
+// the background through the LCD's output queue (~35 ms per letter); letters
+// already loaded stay where they are, so OSC1 -> OSC2 only loads the "2".
+static const char kFullBlock = static_cast<char>(0xff);  // HD44780 ROM
+
+static const prog_char tall_chars[] PROGMEM = "ABCDEFHIKLMNOPRSTVX123";
+static const prog_uint8_t tall_font[][7] PROGMEM = {
+  { 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },  // A
+  { 0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e },  // B
+  { 0x0f, 0x10, 0x10, 0x10, 0x10, 0x10, 0x0f },  // C
+  { 0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e },  // D
+  { 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f },  // E
+  { 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10 },  // F
+  { 0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },  // H
+  { 0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e },  // I
+  { 0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11 },  // K
+  { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f },  // L
+  { 0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11 },  // M
+  { 0x11, 0x19, 0x19, 0x15, 0x13, 0x13, 0x11 },  // N
+  { 0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e },  // O
+  { 0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10 },  // P
+  { 0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11 },  // R
+  { 0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e },  // S
+  { 0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 },  // T
+  { 0x11, 0x11, 0x11, 0x11, 0x0a, 0x0a, 0x04 },  // V
+  { 0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11 },  // X
+  { 0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e },  // 1
+  { 0x1e, 0x01, 0x01, 0x0e, 0x10, 0x10, 0x1f },  // 2
+  { 0x1e, 0x01, 0x01, 0x0e, 0x01, 0x01, 0x1e },  // 3
 };
 
-static const prog_uint8_t glyphs[8 * 8] PROGMEM = {
-  0x07, 0x0f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f,  // LT
-  0x1f, 0x1f, 0x1f, 0x00, 0x00, 0x00, 0x00, 0x00,  // UB
-  0x1c, 0x1e, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f,  // RT
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x1f, 0x1f,  // LB
-  0x1f, 0x1f, 0x1f, 0x00, 0x00, 0x00, 0x1f, 0x1f,  // UM
-  0x1f, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x1f, 0x1f,  // LM
-  0x18, 0x1c, 0x1c, 0x0e, 0x0e, 0x07, 0x07, 0x03,  // DL
-  0x03, 0x07, 0x07, 0x0e, 0x0e, 0x1c, 0x1c, 0x18,  // DR
-};
+static char pair_char[4];      // letter held by each CGRAM pair, 0 = none
+static uint8_t pair_pending;   // pairs still to be written to the LCD
 
-struct BigGlyph {
-  char c;
-  uint8_t width;
-  uint8_t top[5];
-  uint8_t bottom[5];
-};
-
-static const BigGlyph big_font[] PROGMEM = {
-  { 'A', 3, { LT, UM, RT }, { FB, _S, FB } },
-  { 'B', 3, { FB, UM, DL }, { FB, LM, DR } },
-  { 'C', 3, { LT, UB, UB }, { FB, LB, LB } },
-  { 'D', 3, { FB, UB, RT }, { FB, LB, FB } },
-  { 'E', 3, { FB, UM, UM }, { FB, LM, LM } },
-  { 'F', 3, { FB, UM, UM }, { FB, _S, _S } },
-  { 'H', 3, { FB, LB, FB }, { FB, UB, FB } },
-  { 'I', 3, { UB, FB, UB }, { LB, FB, LB } },
-  { 'K', 3, { FB, LB, DR }, { FB, UB, DL } },
-  { 'L', 3, { FB, _S, _S }, { FB, LB, LB } },
-  { 'M', 4, { FB, DL, DR, FB }, { FB, _S, _S, FB } },
-  { 'N', 3, { FB, DL, FB }, { FB, _S, FB } },
-  { 'O', 3, { LT, UB, RT }, { FB, LB, FB } },
-  { 'P', 3, { FB, UM, RT }, { FB, _S, _S } },
-  { 'R', 3, { FB, UM, RT }, { FB, _S, DL } },
-  { 'S', 3, { LT, UM, UM }, { LM, LM, FB } },
-  { 'T', 3, { UB, FB, UB }, { _S, FB, _S } },
-  { 'V', 4, { DL, _S, _S, DR }, { _S, DL, DR, _S } },
-  { 'X', 2, { DL, DR }, { DR, DL } },
-  { '1', 3, { UB, FB, _S }, { LB, FB, LB } },
-  { '2', 3, { UM, UM, RT }, { LT, LM, LM } },
-  { '3', 3, { UM, UM, RT }, { LM, LM, FB } },
-};
-static const uint8_t kNumBigGlyphs = sizeof(big_font) / sizeof(BigGlyph);
-
-// Draws text in the big font, centred, into two 16-character lines.
-static void DrawBig(const char* text, char* top, char* bottom) {
-  uint8_t idx[4];
-  uint8_t n = 0, width = 0;
-  for (; n < 4 && text[n]; ++n) {
-    idx[n] = 0;
-    for (uint8_t g = 0; g < kNumBigGlyphs; ++g) {
-      if (pgm_read_byte(&big_font[g].c) == text[n]) {
-        idx[n] = g;
-        break;
-      }
-    }
-    width += pgm_read_byte(&big_font[idx[n]].width) + (n ? 1 : 0);
+// The 8 rows of one half (0 top, 1 bottom) of a letter.
+static void TallGlyphHalf(char c, uint8_t half, uint8_t* rows) {
+  uint8_t i = 0;
+  while (pgm_read_byte(tall_chars + i) && pgm_read_byte(tall_chars + i) != c) {
+    ++i;
   }
-  uint8_t col = width < 16 ? (16 - width) >> 1 : 0;
-  for (uint8_t i = 0; i < n; ++i) {
-    const BigGlyph* g = &big_font[idx[i]];
-    uint8_t w = pgm_read_byte(&g->width);
-    for (uint8_t x = 0; x < w && col < 16; ++x, ++col) {
-      top[col] = pgm_read_byte(&g->top[x]);
-      bottom[col] = pgm_read_byte(&g->bottom[x]);
+  for (uint8_t y = 0; y < 8; ++y) {
+    uint8_t dot_row = (half << 3) + y;
+    rows[y] = dot_row >= 1 && dot_row <= 14
+        ? pgm_read_byte(&tall_font[i][(dot_row - 1) >> 1]) : 0;
+  }
+}
+
+// The pair holding a letter, or 4.
+static uint8_t __attribute__((noinline)) FindPair(char c) {
+  uint8_t k = 0;
+  while (k < 4 && pair_char[k] != c) ++k;
+  return k;
+}
+
+// Gives every letter of the name a pair, keeping letters already loaded.
+static void AssignPairs(const char* name) {
+  uint8_t keep = 0;
+  for (uint8_t i = 0; i < 4 && name[i]; ++i) {
+    uint8_t k = FindPair(name[i]);
+    if (k < 4) keep |= 1 << k;
+  }
+  for (uint8_t i = 0; i < 4 && name[i]; ++i) {
+    if (FindPair(name[i]) < 4 && (keep & (1 << FindPair(name[i])))) continue;
+    uint8_t k = 0;
+    while (keep & (1 << k)) ++k;
+    pair_char[k] = name[i];
+    keep |= 1 << k;
+    pair_pending |= 1 << k;
+  }
+}
+
+// Queues one pending pair to the LCD. True if it did.
+static bool UploadPair() {
+  if (!pair_pending || shruthi::lcd.writable() < 40) return false;
+  uint8_t k = 0;
+  while (!(pair_pending & (1 << k))) ++k;
+  uint8_t rows[8];
+  shruthi::lcd.WriteCommand(0x40 | (k << 4));  // CGRAM address of slot 2k
+  for (uint8_t half = 0; half < 2; ++half) {
+    TallGlyphHalf(pair_char[k], half, rows);
+    for (uint8_t y = 0; y < 8; ++y) shruthi::lcd.WriteData(rows[y]);
+  }
+  pair_pending &= ~(1 << k);
+  display.ForceMoveCursor();  // the next text write must set its address
+  return true;
+}
+
+// Draws a name (up to 4 letters) centred, one cell per letter with a blank
+// cell between letters. Letters still loading stay blank.
+static void DrawTall(const char* name, char* top, char* bottom) {
+  uint8_t n = 0;
+  while (n < 4 && name[n]) ++n;
+  uint8_t col = (16 - (2 * n - 1)) >> 1;
+  for (uint8_t i = 0; i < n; ++i, col += 2) {
+    uint8_t k = FindPair(name[i]);
+    if (k < 4 && !(pair_pending & (1 << k))) {
+      top[col] = 8 + 2 * k;
+      bottom[col] = 9 + 2 * k;
     }
-    ++col;  // gap
   }
 }
 
@@ -290,11 +308,18 @@ static const uint16_t kPageNameMs = 500;
 /* static */
 void Editor::Init() {
   // Called before the audio interrupt starts: the slow CGRAM writes cannot
-  // starve the audio buffer here.
-  shruthi::lcd.SetCustomCharMapRes(glyphs, 8, 0);
+  // starve the audio buffer here. Only the splash's X is loaded now.
+  uint8_t rows[16];
+  TallGlyphHalf('X', 0, rows);
+  TallGlyphHalf('X', 1, rows + 8);
+  shruthi::lcd.SetCustomCharMap(rows, 2, 0);
   page_ = 0;
   focus_ = 0;
   LoadPage();
+  // No page name after the splash: keep the X, load nothing yet.
+  memset(pair_char, 0, sizeof(pair_char));
+  pair_char[0] = 'X';
+  pair_pending = 0;
   flash_ = 0;
   splash = true;
   splash_frame_ = 0xff;
@@ -309,6 +334,7 @@ void Editor::EndSplash() {
 /* static */
 void Editor::LoadPage() {
   memcpy_P(&current_, &pages[page_], sizeof(PageDef));
+  AssignPairs(current_.name);
   flash_ = 1;
   flash_until = milliseconds() + kPageNameMs;
   saved_ = false;
@@ -517,6 +543,9 @@ bool Editor::Tick(uint16_t idle_ms) {
     dirty_ = false;
     return true;
   }
+  if (UploadPair()) {
+    return flash_;  // show the letter that just loaded
+  }
   if (flash_ && milliseconds() > flash_until) {
     flash_ = 0;
     return true;
@@ -580,33 +609,29 @@ void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
   if (negative && pos) out[pos - 1] = '-';
 }
 
-// Splash: "SHRUTHI X v1.3". A block wipe crosses the screen and returns,
-// revealing the name; then the big X flashes.
+// Splash: "SHRUTHI X v1.4". A block wipe crosses the screen and returns,
+// revealing the name; then the tall X flashes.
 /* static */
 void Editor::RefreshSplash() {
   char line[2][17];
   memcpy_P(line[0], PSTR("  SHRUTHI       "), 17);
-  memcpy_P(line[1], PSTR("    v1.3        "), 17);
+  memcpy_P(line[1], PSTR("    v1.4        "), 17);
   uint8_t f = splash_frame_;
   bool show_x = f < 32 || f >= 56 || ((f - 32) & 4);
   if (show_x) {
-    // DrawBig centres the (2-cell) X on columns 7-8; place it at 11-12.
-    char top[17], bottom[17];
-    DrawBig("X", top, bottom);
-    for (uint8_t c = 0; c < 2; ++c) {
-      line[0][11 + c] = top[7 + c];
-      line[1][11 + c] = bottom[7 + c];
-    }
+    // The tall X (CGRAM pair 0, loaded at power-on) in column 11.
+    line[0][11] = 8;
+    line[1][11] = 9;
   }
   if (f < 16) {
     // Wipe in: one column of full blocks per frame from the left.
     for (uint8_t c = 0; c < 16; ++c) {
-      line[0][c] = line[1][c] = c <= f ? static_cast<char>(FB) : ' ';
+      line[0][c] = line[1][c] = c <= f ? kFullBlock : ' ';
     }
   } else if (f < 32) {
     // Wipe out from the left, revealing the name.
     for (uint8_t c = f - 16; c < 16; ++c) {
-      line[0][c] = line[1][c] = static_cast<char>(FB);
+      line[0][c] = line[1][c] = kFullBlock;
     }
   }
   line[0][16] = line[1][16] = '\0';
@@ -620,7 +645,7 @@ void Editor::RefreshBigName() {
   memset(top, ' ', 16);
   memset(bottom, ' ', 16);
   top[16] = bottom[16] = '\0';
-  DrawBig(current_.name, top, bottom);
+  DrawTall(current_.name, top, bottom);
   display.Print(0, top);
   display.Print(1, bottom);
 }

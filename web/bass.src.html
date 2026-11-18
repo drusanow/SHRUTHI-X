@@ -153,7 +153,7 @@ td code { white-space: nowrap; }
   <header class="top">
     <div>
       <h1>SHRUTHI <em>X</em></h1>
-      <p class="lede">Firmware 1.3 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', 34 factory presets and 80 slots for your own.</p>
+      <p class="lede">Firmware 1.4 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', 34 factory presets and 80 slots for your own.</p>
     </div>
     <div class="chips">
       <span class="chip" id="chip-fw">Loading firmware…</span>
@@ -165,7 +165,7 @@ td code { white-space: nowrap; }
 
   <div class="grid">
     <section class="panel" aria-label="Shruthi front panel">
-      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.3 · Polivoks</span></div>
+      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.4 · Polivoks</span></div>
       <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
 
       <div class="switches" id="switches"></div>
@@ -277,7 +277,7 @@ let factory;
 try { factory = bassEngineFactory(wasmBytes); }
 catch (err) { showError('Could not start the engine: ' + (err && err.message || err)); throw err; }
 const wasmModule = factory.module || null;
-$('chip-fw').textContent = 'SHRUTHI X v1.3 loaded';
+$('chip-fw').textContent = 'SHRUTHI X v1.4 loaded';
 $('chip-fw').classList.add('ok');
 
 function setEngineChip(t, cls) { const c = $('chip-engine'); c.textContent = t; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }

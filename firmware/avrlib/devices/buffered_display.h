@@ -112,6 +112,12 @@ class BufferedDisplay {
     remote_[scan_position_] = status_ - 1;
   }
   
+  // After other LCD commands (e.g. custom character writes) the LCD's address
+  // counter is elsewhere: make the next character write set its position.
+  static void ForceMoveCursor() {
+    scan_position_last_write_ = 255;
+  }
+
   static void BlinkCursor() {
     ++blink_;
   }

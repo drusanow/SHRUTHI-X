@@ -18,6 +18,7 @@ void bass_click(uint8_t);
 uint8_t bass_leds();
 uint8_t bass_vca();
 uint8_t bass_gate();
+const uint8_t* bass_cgram();
 uint8_t bass_get(uint8_t);
 const char* bass_lcd();
 uint8_t* bass_eeprom_data();
@@ -27,7 +28,14 @@ uint16_t bass_eeprom_count();
 
 static int failures = 0;
 static void Run(int blocks) { for (int i = 0; i < blocks; ++i) bass_render(); }
-static void Lcd(const char* tag) { printf("[%s]\n%s\n", tag, bass_lcd()); }
+static void Lcd(const char* tag) {
+  printf("[%s]\n", tag);
+  for (const char* p = bass_lcd(); *p; ++p) {
+    unsigned char c = *p;
+    if (c >= 8 && c < 16) printf("%c", '0' + c - 8); else if (c == 0xff) printf("#"); else putchar(c);
+  }
+  printf("\n");
+}
 static void Expect(bool ok, const char* what) {
   printf("%s %s\n", ok ? "ok  " : "FAIL", what);
   if (!ok) ++failures;
@@ -40,14 +48,23 @@ int main() {
   memset(bass_eeprom_data(), 0xff, 2048);
   memset(bass_ext_eeprom_data(), 0x5a, 8192);  // e.g. old YAM data
   bass_init();
-  Run(1700);  // splash
+  Run(1200);  // splash, X showing
+  Lcd("splash");
+  Expect(bass_lcd()[11] == 8 && bass_lcd()[17 + 11] == 9 && bass_cgram()[3] == 0x11 &&
+         bass_cgram()[8] == 0x04, "splash: tall X from CGRAM pair 0");
+  Run(500);
   Expect(bass_eeprom_data()[0] == 'X', "EEPROM formatted at boot");
   Expect(bass_ext_eeprom_data()[0x1ff0] == 'X' && bass_ext_eeprom_data()[68] == 0xff &&
          bass_ext_eeprom_data()[55 * 82 + 68] == 0xff, "external EEPROM formatted at boot");
 
   // LEDs: OSC1 left, OSC2 right, OSC3 both, then one LED per button.
   Expect(bass_leds() == 0x01, "OSC1 lights LED 1");
-  Press(0); Expect(bass_leds() == 0x02, "OSC2 lights LED 2");
+  bass_switch(0); Run(200); Lcd("OSC2 name");
+  Expect(strncmp(bass_lcd() + 4, "\x08 \x0a \x0c \x0e", 7) == 0 &&
+         bass_cgram()[6 * 8 + 1] == 0x1e && bass_cgram()[7 * 8 + 6] == 0x1f,
+         "OSC2 drawn in the tall font, centred");
+  Run(400);
+  Expect(bass_leds() == 0x02, "OSC2 lights LED 2");
   Press(0); Expect(bass_leds() == 0x03, "OSC3 lights LEDs 1+2");
   Press(0); Expect(bass_leds() == 0x01, "back to OSC1");
   Press(1); Expect(bass_leds() == 0x04, "MIX lights LED 3");

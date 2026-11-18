@@ -13,6 +13,34 @@
 #include "simavr/sim_interrupts.h"
 #include "simavr/sim_io.h"
 #include "simavr/avr_twi.h"
+#include "simavr/avr_ioport.h"
+
+// HD44780 model on PORTC (RS = C2, E = C3, data = C4-C7, 4-bit mode):
+// LCDSIM=1 prints the final DDRAM (codes 8-15 as digits 0-7... see below)
+// and CGRAM, decoded from the actual pin activity.
+static struct {
+  avr_t* avr; int mode8, phase, cgram_mode; uint8_t hi, addr, cgaddr;
+  uint8_t ddram[128]; uint8_t cgram[64]; unsigned writes;
+} lcd = { 0, 1 };
+static void lcd_e_hook(struct avr_irq_t* irq, uint32_t value, void* param) {
+  if (value) return;  // act on the falling edge of E
+  uint8_t port = lcd.avr->data[0x28];
+  uint8_t nib = port >> 4, rs = (port >> 2) & 1;
+  if (lcd.mode8) { if (!rs && nib == 0x2) { lcd.mode8 = 0; lcd.phase = 0; } return; }
+  if (!lcd.phase) { lcd.hi = nib; lcd.phase = 1; return; }
+  lcd.phase = 0;
+  uint8_t b = (lcd.hi << 4) | nib;
+  if (!rs) {
+    if (b & 0x80) { lcd.addr = b & 0x7f; lcd.cgram_mode = 0; }
+    else if (b & 0x40) { lcd.cgaddr = b & 0x3f; lcd.cgram_mode = 1; }
+    else if (b == 0x01) { memset(lcd.ddram, ' ', sizeof lcd.ddram); lcd.addr = 0; lcd.cgram_mode = 0; }
+    else if (b == 0x02) { lcd.addr = 0; lcd.cgram_mode = 0; }
+  } else {
+    ++lcd.writes;
+    if (lcd.cgram_mode) { lcd.cgram[lcd.cgaddr] = b; lcd.cgaddr = (lcd.cgaddr + 1) & 63; }
+    else { lcd.ddram[lcd.addr & 0x7f] = b; lcd.addr = (lcd.addr + 1) & 0x7f; }
+  }
+}
 
 // EXT=<8 KB file>: a 24LC64 on the TWI (address 0x50, 16-bit addresses,
 // 32-byte pages, no acknowledge for 5 ms after a write), loaded from the
@@ -82,6 +110,10 @@ int main(int argc, char** argv) {
   avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0'), &flags);
   avr_irq_t* rx = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), UART_IRQ_INPUT);
   if (!getenv("SLOWSPI")) avr_register_io_write(avr, 0x4e, spdr_write, NULL);
+  if (getenv("LCDSIM")) {
+    lcd.avr = avr; memset(lcd.ddram, ' ', sizeof lcd.ddram);
+    avr_irq_register_notify(avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ('C'), 3), lcd_e_hook, NULL);
+  }
   if (getenv("EXT")) {
     FILE* ef = fopen(getenv("EXT"), "rb");
     memset(ext.ee, 0xff, sizeof ext.ee);
@@ -204,6 +236,17 @@ int main(int argc, char** argv) {
     }
   }
   if (hist) for (int i = 0; i < 32768; ++i) if (hist[i]) fprintf(stderr, "PC %04x %llu\n", i * 2, hist[i]);
+  if (getenv("LCDSIM")) {
+    // DDRAM rows (0x00 and 0x40), then each referenced custom character.
+    for (int r = 0; r < 2; ++r) {
+      fprintf(stderr, "LCDSIM|");
+      for (int c = 0; c < 16; ++c) { uint8_t ch = lcd.ddram[r * 64 + c]; fputc(ch < 16 ? '0' + (ch & 7) : ch == 0xff ? '#' : (ch >= 32 && ch < 127 ? ch : '?'), stderr); }
+      fprintf(stderr, "|\n");
+    }
+    fprintf(stderr, "CGRAM");
+    for (int i = 0; i < 64; ++i) fprintf(stderr, " %02x", lcd.cgram[i]);
+    fprintf(stderr, "\nLCD writes %u\n", lcd.writes);
+  }
   if (getenv("EXT")) {
     fprintf(stderr, "EXT writes=%u busy_nacks=%u\n", ext.writes, ext.nacks);
     if (getenv("EXTOUT")) { FILE* ef = fopen(getenv("EXTOUT"), "wb"); fwrite(ext.ee, 1, sizeof ext.ee, ef); fclose(ef); }
