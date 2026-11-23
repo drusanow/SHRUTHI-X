@@ -25,3 +25,6 @@ host/test/tr_host
 host/test/te_host
 web/rt*.png
 web/save_*.png
+host/ui_test
+web/ain_card.png
+web/f_*.png
