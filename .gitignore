@@ -24,3 +24,4 @@ host/test/*.txt
 host/test/tr_host
 host/test/te_host
 web/rt*.png
+web/save_*.png
