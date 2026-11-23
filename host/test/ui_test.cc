@@ -18,6 +18,7 @@ void bass_click(uint8_t);
 uint8_t bass_leds();
 uint8_t bass_vca();
 uint8_t bass_gate();
+uint8_t bass_cutoff();
 const uint8_t* bass_cgram();
 uint8_t bass_get(uint8_t);
 const char* bass_lcd();
@@ -78,7 +79,7 @@ int main() {
 
   // LOAD: category in capitals, no prefix.
   Lcd("LOAD");
-  Expect(LcdHas("BASS") && LcdHas(">Sub ") && LcdHas("01/34"), "LOAD shows BASS / Sub");
+  Expect(LcdHas("BASS") && LcdHas(">Sub ") && LcdHas("01/35"), "LOAD shows BASS / Sub");
   bass_encoder(10); Run(60); Lcd("LOAD +10");
   Expect(LcdHas("LEAD") && LcdHas(">Metal"), "preset 11 is LEAD Metal");
   bass_click(0); Run(10);
@@ -104,9 +105,9 @@ int main() {
   // Load something else, then the user slot by program change.
   bass_midi(0xc0); bass_midi(0); Run(10);
   Expect(bass_get(0) == 1, "program change 0 loads Sub");
-  bass_midi(0xc0); bass_midi(34 + 2); Run(10);
-  Expect(bass_get(0) == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "program change 36 loads U03");
-  bass_midi(0xc0); bass_midi(34 + 5); Run(10);
+  bass_midi(0xc0); bass_midi(35 + 2); Run(10);
+  Expect(bass_get(0) == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "program change 37 loads U03");
+  bass_midi(0xc0); bass_midi(35 + 5); Run(10);
   Expect(bass_get(0) == metal_shape, "program change to an empty slot is ignored");
 
   // External slot: save the current sound (Metal2 from U03) to U30.
@@ -118,8 +119,8 @@ int main() {
   Expect(ex[0] == metal_shape && memcmp(ex + 68, "Metal", 5) == 0, "U30 in the external EEPROM");
   Expect(LcdHas("U30/80") && LcdHas("saved"), "LOAD shows U30 saved");
   bass_midi(0xc0); bass_midi(0); Run(10);
-  bass_midi(0xc0); bass_midi(34 + 29); Run(10);
-  Expect(bass_get(0) == metal_shape, "program change 63 loads U30");
+  bass_midi(0xc0); bass_midi(35 + 29); Run(10);
+  Expect(bass_get(0) == metal_shape, "program change 64 loads U30");
   bass_encoder(1); Run(80); Lcd("U31");
   Expect(LcdHas("U31/80") && LcdHas("(empty)"), "U31 empty");
   bass_encoder(-1); Run(80); Lcd("U30 browse");
@@ -160,6 +161,34 @@ int main() {
   Expect(bass_get(20) == 120, "snap: then it follows");
   Press(5); Press(5); Press(5); Press(5);  // LOAD SAVE MIDI SET
   bass_pot(2, 0); Run(100);
+
+  // MIDI CC (YAM numbers): cutoff 74 and 14, osc 3 shape 16, amp attack 73.
+  Press(2);  // FILT
+  bass_midi(0xb1); bass_midi(74); bass_midi(127); Run(60);  // channel 2 (set above)
+  Expect(bass_get(20) == 127, "CC74 sets the cutoff");
+  bass_midi(0xb1); bass_midi(14); bass_midi(0); Run(60);
+  Expect(bass_get(20) == 0, "CC14 sets the cutoff");
+  Lcd("FILT after CC");
+  bass_midi(0xb1); bass_midi(16); bass_midi(127); Run(10);
+  Expect(bass_get(10) == 22, "CC16 sets osc 3 shape (scaled to the last shape)");
+  bass_midi(0xb1); bass_midi(73); bass_midi(64); Run(10);
+  Expect(bass_get(25) == 64, "CC73 sets amp attack");
+  bass_midi(0xb1); bass_midi(22); bass_midi(0); Run(10);
+  Expect((int8_t)bass_get(2) == -24, "CC22 sets osc 1 range (signed)");
+
+  // AudioIn preset (program 33): oscillators off, VCA held open by the
+  // "aud" slot with no note playing, LFO moving the cutoff.
+  bass_midi(0xc1); bass_midi(33); Run(300);
+  Expect(bass_get(0) == 0 && bass_get(5) == 0 && bass_get(10) == 0, "AudioIn: oscillators off");
+  Expect(bass_gate() == 0 && bass_vca() == 255, "AudioIn: VCA open without a note");
+  {
+    uint8_t lo = 255, hi = 0;
+    for (int i = 0; i < 8000; ++i) { bass_render(); uint8_t c = bass_cutoff(); if (c < lo) lo = c; if (c > hi) hi = c; }
+    printf("     cutoff range over 8 s: %u..%u\n", lo, hi);
+    Expect(hi - lo > 40, "AudioIn: LFO sweeps the cutoff");
+  }
+  bass_midi(0xc1); bass_midi(0); Run(300);
+  Expect(bass_vca() == 0, "Sub (no aud slot, no reverb): VCA closed without a note");
 
   // Power cycle: settings and user slot survive.
   bass_init();

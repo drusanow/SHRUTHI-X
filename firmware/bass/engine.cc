@@ -47,9 +47,10 @@ const prog_uint8_t shape_map[kNumShapes] PROGMEM = {
   // RenderWavetable, not by the YAM oscillator.
 };
 
-// Cubic soft-clip curve 1.5u - 0.5u^3, u in [-1, 1), as signed samples.
-// Page-aligned so the mixer asm can index it with Z = (hi8(table), x^0x80).
-static const prog_int8_t soft_clip[256] PROGMEM __attribute__((aligned(256))) = {
+// Cubic soft-clip curve floor(127.5 (1.5u - 0.5u^3)), u in [-1, 1), as
+// signed samples. Only read when the shaper table is rebuilt (not aligned:
+// the padding cost flash).
+static const prog_int8_t soft_clip[256] PROGMEM = {
   -128, -128, -128, -128, -128, -128, -128, -127, -127, -127, -127, -127, -126, -126, -126, -125,
   -125, -125, -124, -124, -124, -123, -123, -122, -122, -121, -121, -120, -120, -119, -118, -118,
   -117, -116, -116, -115, -114, -114, -113, -112, -111, -110, -110, -109, -108, -107, -106, -105,
@@ -151,20 +152,11 @@ void Engine::Init() {
   for (uint8_t i = 0; i < kNumOsc; ++i) {
     osc[i].Reset();
   }
-  memset(sync_none, 0, sizeof(sync_none));
+  // Runs once at power-on: everything else starts at zero (.bss). The
+  // reverb memory sits outside .bss and is cleared here.
   pitch_value_ = pitch_target_ = 48 << 7;
-  pitch_bend_ = 0;
-  pitch_env_value_ = 0;
   velocity_ = 100;
-  gate_ = 0;
-  memset(lfo_phase_, 0, sizeof(lfo_phase_));
-  memset(mod_, 0, sizeof(mod_));
-  wheel_ = aftertouch_ = 0;
-  bend_ = 0;
   random_ = 128;
-  digital_gain_ = digital_gain_target_ = 0;
-  reverb_active = false;
-  reverb_pages_to_clear = 0;
   Reverb::Clear();
   ShaperReset(patch_.fold << 1);
 }
@@ -368,6 +360,11 @@ void Engine::UpdateControl() {
   // sensitivity, LFO -> VCA is tremolo).
   memset(mod_, 0, sizeof(mod_));
   uint8_t vca_gain = 255;
+  // Audio input (mixed into the filter board in analog, after the DAC): a
+  // slot routed to "aud" sets how far the analog VCA opens for it; the
+  // oscillators then follow the amp envelope digitally.
+  uint8_t audio_open = 0;
+  bool audio = false;
   for (uint8_t i = 0; i < kNumModSlots; ++i) {
     const ModSlot& m = patch_.mod[i];
     uint8_t d = m.destination;
@@ -376,12 +373,18 @@ void Engine::UpdateControl() {
     }
     uint8_t v = src[m.source];
     bool bipolar = pgm_read_byte(source_bipolar + m.source);
-    if (d == DST_VCA) {
+    if (d == DST_VCA || d == DST_AUDIO) {
       uint8_t u = bipolar ? (v ^ 0x80) : v;
       uint8_t depth = m.amount < 0 ? -m.amount : m.amount;
       depth = depth >= 63 ? 255 : depth << 2;
       if (m.amount < 0) u = ~u;
-      vca_gain = U8U8MulShift8(vca_gain, ~U8U8MulShift8(depth, ~u));
+      if (d == DST_AUDIO) {
+        uint8_t open = depth == 255 ? u : U8U8MulShift8(depth, u);
+        if (open > audio_open) audio_open = open;
+        audio = true;
+      } else {
+        vca_gain = U8U8MulShift8(vca_gain, ~U8U8MulShift8(depth, ~u));
+      }
       continue;
     }
     int16_t c = bipolar ? S8S8Mul(m.amount, static_cast<int8_t>(v)) << 1
@@ -411,17 +414,23 @@ void Engine::UpdateControl() {
   // VCA: analog when the reverb is off; otherwise the analog VCA stays open
   // and the envelope is applied digitally before the reverb, so tails ring
   // after note-off.
-  if (patch_.reverb_mix) {
-    vca_ = 255;
+  // With an "aud" slot the analog VCA follows that slot instead, and the
+  // envelope is applied digitally (by the reverb path, or to the mixer
+  // gains without reverb).
+  if (patch_.reverb_mix || audio) {
+    vca_ = audio ? audio_open : 255;
     digital_gain_target_ = level;
+  } else {
+    vca_ = level;
+    digital_gain_target_ = 255;
+  }
+  if (patch_.reverb_mix) {
     if (!reverb_active) {
       reverb_pages_to_clear = kReverbPages;
       reverb_last = 0;
       reverb_active = true;
     }
   } else {
-    vca_ = level;
-    digital_gain_target_ = 255;
     reverb_active = false;
   }
 }
@@ -981,6 +990,15 @@ void Engine::Mix() {
       Clamp7(patch_.osc[2].level + (mod_[DST_LEVEL_3] >> 7)) : 0;
   uint8_t g3 = Clamp7(patch_.sub_level + (mod_[DST_SUB] >> 7));
   uint8_t noise_level = Clamp7(patch_.noise_level + (mod_[DST_NOISE] >> 7));
+  if (!reverb_active && digital_gain_target_ != 255) {
+    // Digital VCA without reverb (audio-input patches): envelope x gains.
+    uint8_t dg = digital_gain_target_;
+    g0 = U8U8MulShift8(g0, dg);
+    g1 = U8U8MulShift8(g1, dg);
+    g2 = U8U8MulShift8(g2, dg);
+    g3 = U8U8MulShift8(g3, dg);
+    noise_level = U8U8MulShift8(noise_level, dg);
+  }
   if (g3) {
     RenderSub(patch_.sub_shape, sub_buffer);
   }

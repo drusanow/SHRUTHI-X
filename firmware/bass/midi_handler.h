@@ -52,12 +52,14 @@ struct MidiHandler : public midi::MidiDevice {
     switch (controller) {
       case 1: Engine::ModWheel(value); break;
       case 98: nrpn_offset_ = value; nrpn_msb_ = 0; break;
+      case 99: break;  // NRPN MSB: always 0 here
       case 6: nrpn_msb_ = value; break;
       case 38:
         Engine::SetParameter(nrpn_offset_, value | (nrpn_msb_ ? 0x80 : 0));
         Editor::MarkDirty();
         nrpn_msb_ = 0;
         break;
+      default: Editor::ControlChange(controller, value); break;
     }
   }
 };

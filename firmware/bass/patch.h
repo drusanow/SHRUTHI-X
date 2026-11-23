@@ -108,6 +108,7 @@ enum ModDestination {
   DST_LFO_1_RATE,
   DST_LFO_2_RATE,
   DST_REVERB,
+  DST_AUDIO,        // audio input: how far the analog VCA opens for it
   DST_LAST
 };
 

@@ -32,6 +32,35 @@ static const uint8_t kSavePage = 15;
 static const uint8_t kLed1 = 0x01, kLed2 = 0x02, kLed3 = 0x04, kLed4 = 0x08,
     kLed5 = 0x10, kLed6 = 0x20, kLedMode = 0x40, kLedWrite = 0x80;
 
+// MIDI CC map: the controller for each parameter of pages OSC1..VERB (0 =
+// none). YAM's numbers where YAM has the parameter (osc 1/2, sub, noise,
+// cutoff, resonance, filter env 102, envelopes 104-111, LFOs 112/113/
+// 116/117, glide 84, legato 68, filter mode 85); free controllers for the
+// rest (osc 3 16-19, osc 1 detune 40, levels 41-43, operators and dirt
+// 44-48, PVK 49-50, pitch envelope 51-52, reverb 91-93). Second numbers as
+// in YAM / General MIDI: 74 cutoff, 71 resonance, 73 and 72 amp attack and
+// release, 5 glide.
+static const uint8_t kNumCcPages = 14;
+static const prog_uint8_t cc_map[kNumCcPages * 4] PROGMEM = {
+   20,  21,  22,  40,  // OSC1
+   24,  25,  26,  27,  // OSC2
+   16,  17,  18,  19,  // OSC3
+   41,  42,  43,  30,  // MIX
+   28,  44,  31,  23,  // OPS
+   45,  46,  47,  48,  // DIRT
+   14,  15, 102, 103,  // FILT
+   85,  49,   0,  50,  // PVK
+  108, 109, 110, 111,  // AMP
+  104, 105, 106, 107,  // FENV
+   51,  52,  84,  68,  // PTCH
+  113, 112, 117, 116,  // LFO
+    0,   0,   0,   0,  // MOD
+   91,  92,  93,   0,  // VERB
+};
+static const prog_uint8_t cc_alias[][2] PROGMEM = {
+  { 74, 14 }, { 71, 15 }, { 73, 108 }, { 72, 111 }, { 5, 84 },
+};
+
 // Characters offered for patch names, in pot order.
 static const prog_char name_chars[] PROGMEM =
     " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-+#&!.";
@@ -260,7 +289,7 @@ static const prog_char source_names[SRC_LAST][5] PROGMEM = {
 static const prog_char destination_names[DST_LAST][5] PROGMEM = {
   "off", "pit", "pt1", "pt2", "pt3", "prm", "pr1", "pr2", "pr3",
   "lv1", "lv2", "lv3", "sub", "noi", "cut", "res", "drv", "fld", "vca",
-  "lr1", "lr2", "rvb",
+  "lr1", "lr2", "rvb", "aud",
 };
 static const prog_char on_off_names[2][5] PROGMEM = { "off", "on" };
 static const prog_char operator_names[OP_LAST][5] PROGMEM = {
@@ -272,14 +301,38 @@ static const prog_char sync3_names[SYNC3_LAST][5] PROGMEM = {
 static const prog_char dirt_names[DIRT_LAST][5] PROGMEM = {
   "cub", "hrd", "tub", "rct", "sin", "fuz",
 };
-static const prog_char category_names[6][5] PROGMEM = {
-  "BASS", "LEAD", "PAD", "PERC", "INIT", "USER",
+static const prog_char category_names[7][5] PROGMEM = {
+  "BASS", "LEAD", "PAD", "PERC", "INIT", "EXT", "USER",
 };
 static const prog_char channel_names[1][5] PROGMEM = { "omn" };
 static const prog_char midi_out_names[MIDI_OUT_LAST][5] PROGMEM = {
   "off", "thr",
 };
 static const prog_char pot_mode_names[2][5] PROGMEM = { "jmp", "snp" };
+
+struct NameTable {
+  const prog_char* names;  // [count][5]
+  uint8_t count;
+};
+// Indexed by ParamType - PT_SHAPE, up to PT_POT_MODE.
+static const NameTable name_tables[] PROGMEM = {
+  { shape_names[0], kNumShapes },
+  { sub_names[0], 6 },
+  { filter_names[0], FILTER_LAST },
+  { lfo_names[0], LFO_LAST },
+  { on_off_names[0], 2 },
+  { source_names[0], SRC_LAST },
+  { destination_names[0], DST_LAST },
+  { NULL, 0 },  // PT_SLOT
+  { operator_names[0], OP_LAST },
+  { sync3_names[0], SYNC3_LAST },
+  { dirt_names[0], DIRT_LAST },
+  { NULL, 0 },  // PT_BITS
+  { NULL, 0 },  // PT_PRESET
+  { channel_names[0], 1 },  // 0 = omni, then numbers
+  { midi_out_names[0], MIDI_OUT_LAST },
+  { pot_mode_names[0], 2 },
+};
 
 /* static */ uint8_t Editor::page_;
 /* static */ uint8_t Editor::focus_;
@@ -452,13 +505,18 @@ void Editor::ChangeValue(uint8_t index, int16_t value) {
   Set(p.offset, static_cast<uint8_t>(value));
 }
 
+// Pot / CC value (0..127) mapped onto a parameter's range.
+static int16_t __attribute__((noinline)) Scale7(const ParamDef& p, uint8_t v) {
+  int16_t range = static_cast<int16_t>(p.max) - p.min + 1;
+  return p.min + ((static_cast<int16_t>(v) * range) >> 7);
+}
+
 /* static */
 void Editor::OnPot(uint8_t index, uint8_t value) {
   EndSplash();
   const ParamDef& p = current_.params[index];
   if (p.type == PT_NONE) return;
-  int16_t range = static_cast<int16_t>(p.max) - p.min + 1;
-  int16_t target = p.min + ((static_cast<int16_t>(value) * range) >> 7);
+  int16_t target = Scale7(p, value);
   focus_ = index;
   flash_ = 0;
   // Pot pick-up (SET page): a sound parameter only follows the pot once the
@@ -481,6 +539,28 @@ void Editor::OnPot(uint8_t index, uint8_t value) {
   if (page_ == kSavePage && index == 1) {
     focus_ = 2;  // moving the cursor: the encoder still edits the character
   }
+}
+
+/* static */
+bool Editor::ControlChange(uint8_t controller, uint8_t value) {
+  for (uint8_t i = 0; i < sizeof(cc_alias) / sizeof(cc_alias[0]); ++i) {
+    if (pgm_read_byte(&cc_alias[i][0]) == controller) {
+      controller = pgm_read_byte(&cc_alias[i][1]);
+    }
+  }
+  for (uint8_t index = 0; index < kNumCcPages * 4; ++index) {
+    if (pgm_read_byte(cc_map + index) != controller) continue;
+    // Read only what is needed (this runs deep in the MIDI call chain:
+    // keep the stack small).
+    const ParamDef* p = &pages[index >> 2].params[index & 3];
+    int8_t lo = pgm_read_byte(&p->min);
+    int16_t range = static_cast<int8_t>(pgm_read_byte(&p->max)) - lo + 1;
+    Set(pgm_read_byte(&p->offset),
+        lo + ((static_cast<int16_t>(value) * range) >> 7));
+    if ((index >> 2) == page_) dirty_ = true;
+    return true;
+  }
+  return false;
 }
 
 /* static */
@@ -509,7 +589,7 @@ void Editor::OnClick(uint8_t long_press) {
     return;
   }
   if (long_press) {
-    Engine::Init();
+    Engine::LoadPreset(kNumPresets - 1);  // Init
     loaded_preset_ = 0xff;
     pot_snapped_ = 0;
   } else if (page_ == kLoadPage) {
@@ -564,29 +644,22 @@ bool Editor::Tick(uint16_t idle_ms) {
 /* static */
 void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
   const prog_char* name = NULL;
-  switch (p.type) {
-    case PT_SHAPE: name = shape_names[raw < kNumShapes ? raw : 0]; break;
-    case PT_SUB_SHAPE: name = sub_names[raw < 6 ? raw : 0]; break;
-    case PT_FILTER_MODE: name = filter_names[raw < FILTER_LAST ? raw : 0]; break;
-    case PT_LFO_SHAPE: name = lfo_names[raw < LFO_LAST ? raw : 0]; break;
-    case PT_ON_OFF: name = on_off_names[raw ? 1 : 0]; break;
-    case PT_MOD_SOURCE: name = source_names[raw < SRC_LAST ? raw : 0]; break;
-    case PT_MOD_DESTINATION:
-      name = destination_names[raw < DST_LAST ? raw : 0];
-      break;
-    case PT_SLOT: raw += 1; break;  // shown as 1..8
-    case PT_OPERATOR: name = operator_names[raw < OP_LAST ? raw : 0]; break;
-    case PT_SYNC3: name = sync3_names[raw < SYNC3_LAST ? raw : 0]; break;
-    case PT_DIRT: name = dirt_names[raw < DIRT_LAST ? raw : 0]; break;
-    case PT_CHANNEL: if (!raw) name = channel_names[0]; break;
-    case PT_MIDI_OUT: name = midi_out_names[raw < MIDI_OUT_LAST ? raw : 0]; break;
-    case PT_POT_MODE: name = pot_mode_names[raw ? 1 : 0]; break;
-    case PT_NONE: memset(out, ' ', 4); return;
-    case PT_BITS:
-      memset(out, ' ', 4);
-      out[1] = '8' - (raw & 7);
-      out[2] = 'b';
-      return;
+  if (p.type == PT_NONE) {
+    memset(out, ' ', 4);
+    return;
+  }
+  if (p.type == PT_BITS) {
+    memset(out, ' ', 4);
+    out[1] = '8' - (raw & 7);
+    out[2] = 'b';
+    return;
+  }
+  if (p.type == PT_SLOT) raw += 1;  // shown as 1..8
+  if (p.type >= PT_SHAPE && p.type <= PT_POT_MODE) {
+    // Named values; out-of-range values (e.g. sent by NRPN) show as numbers.
+    NameTable t;
+    memcpy_P(&t, &name_tables[p.type - PT_SHAPE], sizeof(t));
+    if (raw < t.count) name = t.names + 5 * raw;
   }
   memset(out, ' ', 4);
   if (name) {
@@ -609,13 +682,13 @@ void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
   if (negative && pos) out[pos - 1] = '-';
 }
 
-// Splash: "SHRUTHI X v1.4". A block wipe crosses the screen and returns,
+// Splash: "SHRUTHI X v1.5". A block wipe crosses the screen and returns,
 // revealing the name; then the tall X flashes.
 /* static */
 void Editor::RefreshSplash() {
   char line[2][17];
   memcpy_P(line[0], PSTR("  SHRUTHI       "), 17);
-  memcpy_P(line[1], PSTR("    v1.4        "), 17);
+  memcpy_P(line[1], PSTR("    v1.5        "), 17);
   uint8_t f = splash_frame_;
   bool show_x = f < 32 || f >= 56 || ((f - 32) & 4);
   if (show_x) {
@@ -665,7 +738,7 @@ void Editor::RefreshLoadPage() {
   char name[8];
   bool user = preset_ >= kNumPresets;
   bool empty = false;
-  uint8_t cat = 5;
+  uint8_t cat = 6;
   uint8_t n, total;
   if (user) {
     n = preset_ - kNumPresets;
@@ -689,7 +762,7 @@ void Editor::RefreshLoadPage() {
     cat = pgm_read_byte(&preset_category[n]);
     memcpy_P(name, preset_names[n], 8);
   }
-  memcpy_P(line, category_names[cat < 6 ? cat : 4], 4);
+  memcpy_P(line, category_names[cat < 7 ? cat : 4], 4);
   if (!line[3]) line[3] = ' ';  // "PAD"
   PutTwoDigits(line + 11, n + 1);
   line[13] = '/';

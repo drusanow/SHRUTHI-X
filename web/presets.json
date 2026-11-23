@@ -165,6 +165,11 @@
   "cat": "PERC"
  },
  {
+  "name": "AudioIn",
+  "d": "audio input through the Polivoks: VCA open, LFO sweeps the filter",
+  "cat": "EXT"
+ },
+ {
   "name": "Init",
   "d": "saw + square + sub",
   "cat": "INIT"

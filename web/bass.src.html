@@ -145,6 +145,7 @@ td code { white-space: nowrap; }
 .warn { color: var(--warn); }
 .row-render { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .btn.ghost { background: transparent; color: var(--accent); }
+.btn.ghost[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -153,7 +154,7 @@ td code { white-space: nowrap; }
   <header class="top">
     <div>
       <h1>SHRUTHI <em>X</em></h1>
-      <p class="lede">Firmware 1.4 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', 34 factory presets and 80 slots for your own.</p>
+      <p class="lede">Firmware 1.5 for your Shruthi-1 with the Polivoks board, running in real time: the firmware's own engine and editor code, compiled for the browser and checked bit-for-bit against the ATmega644p build. Three oscillators with ring, XOR, hard and soft sync, band-limited wavetables, a Shruthi-style modulation matrix, a drive section in front of the Polivoks, a big reverb modelled on Mutable Instruments', 34 factory presets and 80 slots for your own.</p>
     </div>
     <div class="chips">
       <span class="chip" id="chip-fw">Loading firmware…</span>
@@ -165,7 +166,7 @@ td code { white-space: nowrap; }
 
   <div class="grid">
     <section class="panel" aria-label="Shruthi front panel">
-      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.4 · Polivoks</span></div>
+      <div class="brand"><b>SHRUTHI <i>X</i></b><span>v1.5 · Polivoks</span></div>
       <div class="lcd-wrap"><canvas id="lcd" width="640" height="124" aria-label="LCD"></canvas></div>
 
       <div class="switches" id="switches"></div>
@@ -196,7 +197,7 @@ td code { white-space: nowrap; }
     <div class="side">
       <section class="card">
         <h2>Presets</h2>
-        <p class="muted">The 34 factory presets in the firmware, then your own: sounds saved on the SAVE page go to 80 user slots: U01–U24 in the processor's EEPROM, U25–U80 in the Shruthi's external EEPROM chip, as on YAM (this page keeps them in your browser). A button sends MIDI Program Change, as a sequencer would (user slots are programs 35–114); on the Shruthi itself, press <b>load/save</b> for the LOAD page. Press Sound on, pick one, then play and tweak from the panel.</p>
+        <p class="muted">The 35 factory presets in the firmware, then your own: sounds saved on the SAVE page go to 80 user slots: U01–U24 in the processor's EEPROM, U25–U80 in the Shruthi's external EEPROM chip, as on YAM (this page keeps them in your browser). A button sends MIDI Program Change, as a sequencer would (user slots are programs 36–115); on the Shruthi itself, press <b>load/save</b> for the LOAD page. Press Sound on, pick one, then play and tweak from the panel.</p>
         <div class="presets" id="presets"></div>
         <div class="row-render">
           <button class="btn ghost" id="btn-render" type="button">Play a riff</button>
@@ -204,6 +205,45 @@ td code { white-space: nowrap; }
           <span class="note" id="render-status">A bass line on the current patch, timed to the sample.</span>
         </div>
         <p class="err" id="err" hidden></p>
+      </section>
+
+      <section class="card">
+        <h2>Audio input</h2>
+        <p class="muted">On the Shruthi, a line-level source plugged into the audio input is mixed into the Polivoks filter board, so it goes through the analog filter and VCA. It joins after the processor, so it can't reach the digital reverb, drive or bit crusher. The <b>AudioIn</b> preset (category EXT) turns the oscillators off, holds the VCA open and sweeps the filter with an LFO. In other patches, route any source to <code>aud</code> in the mod matrix to set how far the VCA opens for the input. Without such a slot, the input is only heard while a note plays (or always, when the patch uses reverb). Here you can feed the emulated input with a test source or a file of your own.</p>
+        <div class="row-render" role="group" aria-label="Emulated audio input source">
+          <button class="btn ghost" type="button" data-ain="off" aria-pressed="true">Off</button>
+          <button class="btn ghost" type="button" data-ain="beat" aria-pressed="false">Beat</button>
+          <button class="btn ghost" type="button" data-ain="chord" aria-pressed="false">Chord</button>
+          <button class="btn ghost" type="button" data-ain="noise" aria-pressed="false">Noise</button>
+          <button class="btn ghost" type="button" id="ain-pick">Audio file…</button>
+          <input type="file" id="ain-file" accept="audio/*" hidden>
+        </div>
+        <div class="row-render">
+          <label for="ain-level">level</label><input type="range" id="ain-level" min="0" max="100" value="70">
+          <span class="note" id="ain-status">Pick a source, then load AudioIn and press Sound on.</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>MIDI CC</h2>
+        <p class="muted">Every parameter on the sound pages has a controller, using YAM's numbers wherever YAM has the same parameter. Values are scaled over the parameter's range, like turning its knob. Received on the channel set on the MIDI page.</p>
+        <div class="tbl">
+          <table>
+            <tbody>
+              <tr><td class="btnname">Osc 1</td><td colspan="2">20 shape · 21 prm · 22 range · 40 detune</td></tr>
+              <tr><td class="btnname">Osc 2</td><td colspan="2">24 shape · 25 prm · 26 range · 27 detune</td></tr>
+              <tr><td class="btnname">Osc 3</td><td colspan="2">16 shape · 17 prm · 18 range · 19 detune</td></tr>
+              <tr><td class="btnname">Mix</td><td colspan="2">41 / 42 / 43 osc levels · 30 sub · 31 noise · 23 sub shape</td></tr>
+              <tr><td class="btnname">Ops / dirt</td><td colspan="2">28 osc 2 operator · 44 osc 3 sync · 45 drive · 46 fold · 47 curve · 48 bits</td></tr>
+              <tr><td class="btnname">Filter</td><td colspan="2">14 or 74 cutoff · 15 or 71 resonance · 102 env · 103 key track · 85 LP/BP · 49 gain · 50 decimate</td></tr>
+              <tr><td class="btnname">Envelopes</td><td colspan="2">104–107 filter ADSR · 108–111 amp ADSR (73 attack, 72 release)</td></tr>
+              <tr><td class="btnname">Pitch</td><td colspan="2">51 pitch env · 52 pitch decay · 84 or 5 glide · 68 legato</td></tr>
+              <tr><td class="btnname">LFOs</td><td colspan="2">113 rate 1 · 112 shape 1 · 117 rate 2 · 116 shape 2</td></tr>
+              <tr><td class="btnname">Reverb</td><td colspan="2">91 mix · 92 decay · 93 damping</td></tr>
+              <tr><td class="btnname">Also</td><td colspan="2">1 mod wheel · NRPN 98/6/38 for any patch byte</td></tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="card">
@@ -277,7 +317,7 @@ let factory;
 try { factory = bassEngineFactory(wasmBytes); }
 catch (err) { showError('Could not start the engine: ' + (err && err.message || err)); throw err; }
 const wasmModule = factory.module || null;
-$('chip-fw').textContent = 'SHRUTHI X v1.4 loaded';
+$('chip-fw').textContent = 'SHRUTHI X v1.5 loaded';
 $('chip-fw').classList.add('ok');
 
 function setEngineChip(t, cls) { const c = $('chip-engine'); c.textContent = t; c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('bad', cls === 'bad'); }
@@ -328,11 +368,13 @@ async function startAudio() {
     node.port.onmessage = (e) => { if (e.data.t === 'kind') { engineKind = e.data.kind; chip(engineKind); } else onUi(e.data); };
     node.connect(ctx.destination);
     engine.port = node.port; engine.mode = 'worklet';
+    resendAin();
     if (!engineKind) chip(factory.kind);
   } catch (err) {
     // Fallback: same voice on the page thread.
     const v = new BassVoice(factory.make, ctx.sampleRate, snapshot);
     engine.voice = v; engine.mode = 'page-audio';
+    resendAin();
     const sp = ctx.createScriptProcessor(2048, 0, 1);
     let n = 0;
     sp.onaudioprocess = (e) => { v.process(e.outputBuffer.getChannelData(0)); if ((n += 2048) >= ctx.sampleRate / 20) { n = 0; onUi(v.ui(false)); } };
@@ -563,7 +605,7 @@ $('btn-midi').onclick = async () => {
 
 /* ---------- Presets (bass/presets.cc) and user slots, by Program Change ---------- */
 const PRESETS = /*PRESETS_JSON*/;
-const CATS = { BASS: 'Bass', LEAD: 'Lead', PAD: 'Pad', PERC: 'Percussion', INIT: 'Init' };
+const CATS = { BASS: 'Bass', LEAD: 'Lead', PAD: 'Pad', PERC: 'Percussion', EXT: 'External audio', INIT: 'Init' };
 function presetButton(name, desc, program) {
   const b = document.createElement('button'); b.type = 'button';
   const nb = document.createElement('b'); nb.textContent = name;
@@ -621,12 +663,50 @@ function onEeprom(bytes) {
     const base = slot < 24 ? 16 + slot * 82 : 2048 + (slot - 24) * 82;
     if (slot < 24 ? (a[0] !== 0x58 || a[base] === 0xff) : (!extOk || a[base + 68] === 0xff)) continue;
     let name = ''; for (let k = 0; k < 8; k++) name += String.fromCharCode(a[base + 68 + k]);
-    userBox.append(presetButton(name.trim() || '(no name)', 'U' + String(slot + 1).padStart(2, '0') + ' · program ' + (35 + slot), 34 + slot));
+    userBox.append(presetButton(name.trim() || '(no name)', 'U' + String(slot + 1).padStart(2, '0') + ' · program ' + (PRESETS.length + 1 + slot), PRESETS.length + slot));
     n++;
   }
   if (!n) userBox.append(userNote);
   window.__bassUserSlots = n;
 }
+
+/* ---------- Emulated audio input ---------- */
+// The source lives in the voice; it is re-sent when Sound on moves the
+// engine to the audio thread.
+const ain = { kind: 'off', level: 0.7, file: null };
+document.querySelectorAll('[data-ain]').forEach((b) => b.addEventListener('click', () => setAin(b.dataset.ain)));
+function setAin(kind) {
+  if (kind === 'file' && !ain.file) return;
+  ain.kind = kind;
+  document.querySelectorAll('[data-ain]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.ain === kind)));
+  engine.send({ t: 'ain', kind });
+  $('ain-status').textContent = kind === 'off' ? 'Input off.' :
+    'Input: ' + (kind === 'file' ? ain.file.name + ' (looping)' : kind) + '. Load AudioIn (EXT) to hear it through the filter.';
+}
+async function decodeFile(f) {
+  const rate = (ctx && ctx.sampleRate) || 48000;
+  const dc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, rate);
+  const ab = await dc.decodeAudioData(await f.arrayBuffer());
+  const mono = new Float32Array(ab.length);
+  for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / ab.numberOfChannels; }
+  return mono;
+}
+async function resendAin() {
+  engine.send({ t: 'ain', level: ain.level });
+  if (ain.file) { try { engine.send({ t: 'ain', buf: await decodeFile(ain.file) }); } catch (e) { /* keep the other sources */ } }
+  engine.send({ t: 'ain', kind: ain.kind });
+}
+$('ain-pick').addEventListener('click', () => $('ain-file').click());
+$('ain-level').addEventListener('input', (e) => { ain.level = +e.target.value / 100; engine.send({ t: 'ain', level: ain.level }); });
+$('ain-file').addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  try {
+    const buf = await decodeFile(f);
+    ain.file = f;
+    engine.send({ t: 'ain', buf });
+    setAin('file');
+  } catch (err) { $('ain-status').textContent = 'Could not read that file. Try a WAV or MP3.'; }
+});
 
 /* ---------- A riff on the current patch, scheduled sample-accurately ---------- */
 function riffEvents() {

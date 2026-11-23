@@ -92,3 +92,5 @@ Web emulator: `cd web && npm install && python3 assemble.py` → open `shruthi-b
 ## Current status / next up
 
 See `docs/roadmap.md`.
+
+18b. **Audio input and MIDI CC** (v1.5): the Shruthi's audio input is analog (filter board), so firmware only gates it (VCA) and filters it; never claim it reaches the digital FX. `DST_AUDIO` ("aud") sets the analog VCA opening for it; with an aud slot the amp envelope is applied digitally (`Mix`, or the reverb path). MIDI CC map: `cc_map` / `cc_alias` in `bass/editor.cc` (one CC per page parameter, OSC1..VERB). Adding or reordering page parameters changes the CC map: update the table, README and the page's MIDI CC card. Presets: AudioIn is 33, Init must stay last (preset_base / Engine::Init).

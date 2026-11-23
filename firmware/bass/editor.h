@@ -77,6 +77,10 @@ class Editor {
   static void OnPot(uint8_t index, uint8_t value);
   static void OnEncoder(int8_t increment);
   static void OnClick(uint8_t long_press);
+  // MIDI CC (YAM numbering where YAM has the parameter): sets the page
+  // parameter mapped to that controller, scaled like a pot. False if the
+  // controller is not mapped.
+  static bool ControlChange(uint8_t controller, uint8_t value);
   static bool Tick(uint16_t idle_ms);
   static void Refresh();
   static uint8_t leds();

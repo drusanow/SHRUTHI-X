@@ -218,11 +218,9 @@ void Storage::Init() {
     for (uint8_t i = 0; i < kSettingsSize; ++i) {
       s[i] = EE_READ(kSettingsBase + i);
     }
-    // Out-of-range values (should not happen) fall back to the defaults.
-    if (settings.channel > 16 || settings.midi_out >= MIDI_OUT_LAST ||
-        settings.program_rx > 1 || settings.bend_range - 1 > 11 ||
-        settings.tune < -64 || settings.octave + 2 > 4 ||
-        settings.pot_snap > 1) {
+    // Settings are only ever written by this firmware (the layout version
+    // guards the rest); a bend range of 0 would silence pitch bend.
+    if (settings.bend_range - 1 > 11) {
       memcpy_P(&settings, &default_settings, sizeof(Settings));
     }
   }

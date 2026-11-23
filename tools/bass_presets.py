@@ -3,7 +3,8 @@
 Writes firmware/bass/presets.{h,cc} (PROGMEM bank, loaded from the LOAD page
 or by MIDI Program Change) and web/presets.json (names and descriptions for
 the emulator page). The prefix in PRESETS gives the category (B- bass,
-L- lead, P- pad, D- drums / percussion); it is not stored in the patch name.
+L- lead, P- pad, D- drums / percussion, X- external audio); it is not stored
+in the patch name.
 The firmware shows the category in capitals above the name.
 
 Enumerations (see firmware/bass/patch.h, engine.cc):
@@ -14,7 +15,7 @@ Enumerations (see firmware/bass/patch.h, engine.cc):
           10 nois 11 ofs
   dests   0 off 1 pit 2 pt1 3 pt2 4 pt3 5 prm 6 pr1 7 pr2 8 pr3 9 lv1 10 lv2
           11 lv3 12 sub 13 noi 14 cut 15 res 16 drv 17 fld 18 vca 19 lr1 20 lr2
-          21 rvb
+          21 rvb 22 aud (how far the VCA opens for the audio input)
   lfo     0 tri 1 sin 2 sqr 3 sdn 4 sup 5 s&h
   op      0 sum 1 ring 2 xor 3 hard sync 4 soft sync 5 ring + hard sync
   sync3   0 off 1 hard 2 soft
@@ -183,6 +184,12 @@ PRESETS = [
         osc=[[10, 60, 0, 0, 100], [2, 20, 12, 0, 60], OFF], op=2, sub=0,
         cutoff=100, res=40, fenv=10, amp=[0, 35, 0, 25], pitchEnv=63,
         pitchDecay=25, legato=0, mod=[[2, 6, 40], [4, 18, 30]])),
+    # ---- External audio (the Shruthi's audio input, mixed into the Polivoks
+    # board in analog: it reaches the filter and VCA, not the digital reverb)
+    ('X-AudioIn', 'audio input through the Polivoks: VCA open, LFO sweeps the filter', dict(
+        osc=[OFF, OFF, OFF], sub=0, noise=0, cutoff=48, res=88, fenv=0, track=0,
+        amp=[0, 40, 127, 30], lfo=[[34, 0], [6, 1]], rvb=0,
+        mod=[[11, 22, 63], [0, 14, 24], [1, 19, 14], [6, 14, 30], [7, 15, 30]])),
     ('Init', 'saw + square + sub', dict()),
 ]
 
@@ -211,8 +218,11 @@ def patch_bytes(name, o):
     return b
 
 
+CATEGORIES = ['BASS', 'LEAD', 'PAD', 'PERC', 'INIT', 'EXT']
+
+
 def category(name):
-    return 'BLPD'.index(name[0]) if name[1:2] == '-' else 4
+    return {'B': 0, 'L': 1, 'P': 2, 'D': 3, 'X': 5}[name[0]] if name[1:2] == '-' else 4
 
 
 def main():
@@ -245,7 +255,7 @@ def main():
                 '// Unpacks factory preset n into a patch.\n'
                 'void ReadPreset(uint8_t n, uint8_t* patch);\n'
                 'extern const prog_char preset_names[kNumPresets][8] PROGMEM;\n'
-                '// 0 bass, 1 lead, 2 pad, 3 percussion, 4 init.\n'
+                '// 0 bass, 1 lead, 2 pad, 3 percussion, 4 init, 5 external audio.\n'
                 'extern const prog_uint8_t preset_category[kNumPresets] PROGMEM;\n\n'
                 '}  // namespace bass\n\n#endif  // BASS_PRESETS_H_\n' % len(rows))
     with open(cc, 'w') as f:
@@ -293,7 +303,7 @@ void ReadPreset(uint8_t n, uint8_t* patch) {
         f.write('\n}  // namespace bass\n')
     with open(os.path.join(ROOT, 'web/presets.json'), 'w') as f:
         json.dump([{'name': n[2:] if n[1:2] == '-' else n, 'd': d,
-                    'cat': ['BASS', 'LEAD', 'PAD', 'PERC', 'INIT'][category(n)]}
+                    'cat': CATEGORIES[category(n)]}
                    for n, d, _ in rows], f, indent=1)
     print('%d presets' % len(rows))
 

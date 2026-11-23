@@ -6,7 +6,7 @@ SHRUTHI X is a complete rewrite of the Shruthi's sound engine, built on the Shru
 
 The result is a mono hybrid synth, roughly a pocket Waldorf Microwave crossed with an Arturia MicroFreak, with the Polivoks filter's aggressive character.
 
-Current version: **1.4**
+Current version: **1.5**
 
 ---
 
@@ -37,13 +37,22 @@ Current version: **1.4**
 - **2 LFOs**: triangle, sine, square, saw down, saw up and sample & hold.
 - **8-slot modulation matrix** in the style of the original Shruthi.
   - Sources: LFO 1 and 2, both envelopes, velocity, note, mod wheel, aftertouch, pitch bend, random, noise and a fixed offset.
-  - Destinations: pitch, each oscillator's pitch, shape and level, sub, noise, cutoff, resonance, drive, fold, VCA, LFO rates and reverb.
+  - Destinations: pitch, each oscillator's pitch, shape and level, sub, noise, cutoff, resonance, drive, fold, VCA, LFO rates, reverb and **aud** (how far the VCA opens for the audio input).
 
 ### Reverb
 - A dense hall reverb, modelled on the one in Mutable Instruments' Clouds, Rings and Elements, with mix, decay and damping controls.
 
+### Audio input
+- The Shruthi-1's audio input is mixed into the Polivoks filter board in analog, so an external source goes through the **Polivoks filter and the VCA**, and can be swept by everything that moves the cutoff (LFOs, envelopes, the mod wheel, MIDI CC).
+- Route any modulation source to **aud** to choose how far the VCA opens for the input: `ofs` (constant) → `aud` holds it open with no note playing, an LFO gives tremolo, the amp envelope gates it with your notes. The oscillators then still follow the amp envelope (applied digitally).
+- The input joins after the processor, so it **cannot pass through the digital reverb, drive, fold or bit crusher**; those only process the oscillators. Without an `aud` slot the input is heard while a note plays, or all the time in patches that use the reverb (their VCA stays open for the reverb tails).
+- The **AudioIn** preset (category EXT) is set up for this: all oscillators off, the VCA held open, a resonant low-pass swept by LFO 1 (whose rate drifts with LFO 2), the mod wheel opening the filter and aftertouch adding resonance.
+
+### MIDI CC
+- Every parameter on the sound pages can be set by MIDI CC, using **YAM's controller numbers** wherever YAM has the same parameter, so a YAM controller template mostly carries over. Values are scaled over the parameter's range, like turning its knob. See the table under [MIDI implementation](#midi-implementation).
+
 ### Presets and storage
-- **34 factory presets** in four categories: 10 BASS, 9 LEAD, 9 PAD and 5 PERC, plus Init.
+- **35 factory presets** in five categories: 10 BASS, 9 LEAD, 9 PAD, 5 PERC and 1 EXT (audio input), plus Init.
 - **80 user slots**:
   - U01–U24 are stored in the processor's EEPROM.
   - U25–U80 are stored in the Shruthi-1's external 24LC64 EEPROM, the same chip YAM uses.
@@ -70,7 +79,7 @@ Current version: **1.4**
 
 ## Installing
 
-1. Download `releases/shruthi_x_v1.4.syx`.
+1. Download `releases/shruthi_x_v1.5.syx`.
 2. Set your SysEx utility to wait **250 ms between messages**.
    - SysEx Librarian: Preferences → Transmit.
    - MIDI-OX: SysEx → Configure → "Delay after F7".
@@ -78,11 +87,11 @@ Current version: **1.4**
 4. Send the `.syx` file to the Shruthi's MIDI IN. It takes a minute or two, and the Shruthi restarts when the transfer finishes.
 5. If the transfer stops partway, nothing is broken (the bootloader is never overwritten). Start again from step 3 with a longer delay, around 400–500 ms.
 
-If you have an AVR programmer, you can flash `releases/shruthi_x_v1.4.hex` over the ISP header instead.
+If you have an AVR programmer, you can flash `releases/shruthi_x_v1.5.hex` over the ISP header instead.
 
 > **Note:** the first time SHRUTHI X starts, it formats both the processor's EEPROM and the external EEPROM for its own layout. **This erases YAM patches, sequences and settings.** Back them up with a SysEx dump from YAM first if you want to keep them.
 
-**Try it before flashing:** open `releases/shruthi-x-emulator.html` in Chrome or Firefox. It runs the same engine code, compiled to WebAssembly, with a clickable panel, a keyboard and all the presets.
+**Try it before flashing:** open `releases/shruthi-x-emulator.html` in Chrome or Firefox. It runs the same engine code, compiled to WebAssembly, with a clickable panel, a keyboard, all the presets and an emulated audio input (test sources or your own audio file).
 
 ---
 
@@ -120,7 +129,24 @@ Six buttons, six page groups. Pressing a button again steps to the next page in 
 
 ### MIDI implementation
 - Notes (mono, last-note priority) with velocity, pitch bend, mod wheel (CC1) and channel aftertouch, which are all also modulation sources.
-- **Program Change**: 0–33 select factory presets, 34–113 select user slots U01–U80.
+- **Program Change**: 0–34 select factory presets, 35–114 select user slots U01–U80.
+- **Control Change** (receive), on the MIDI page's channel:
+
+| Section | Controllers |
+|---|---|
+| Osc 1 | 20 shape · 21 shape parameter · 22 range · 40 detune |
+| Osc 2 | 24 shape · 25 shape parameter · 26 range · 27 detune |
+| Osc 3 | 16 shape · 17 shape parameter · 18 range · 19 detune |
+| Mix | 41 / 42 / 43 osc 1 / 2 / 3 level · 30 sub level · 31 noise · 23 sub shape |
+| Operators, dirt | 28 osc 2 operator · 44 osc 3 sync · 45 drive · 46 fold · 47 curve · 48 bits |
+| Filter | 14 or 74 cutoff · 15 or 71 resonance · 102 envelope amount · 103 key tracking · 85 LP/BP · 49 filter gain · 50 decimation |
+| Envelopes | 104–107 filter attack, decay, sustain, release · 108–111 amp ADSR (also 73 attack, 72 release) |
+| Pitch | 51 pitch envelope · 52 pitch decay · 84 or 5 glide · 68 legato |
+| LFOs | 113 LFO 1 rate · 112 LFO 1 shape · 117 LFO 2 rate · 116 LFO 2 shape |
+| Reverb | 91 mix · 92 decay · 93 damping |
+| Performance | 1 mod wheel |
+
+  YAM's numbers are used for osc 1 and 2, sub, noise, cutoff, resonance, filter envelope, both envelopes, the LFOs, glide, legato and filter mode; the others use free controllers. The modulation matrix is not on CCs (use NRPN).
 - **NRPN** editing of every patch byte, as on YAM: CC99 = 0, CC98 = byte offset, CC6 = 1 for values above 127, CC38 = value.
 - All Notes Off.
 - Optional soft MIDI thru.
@@ -140,7 +166,7 @@ Six buttons, six page groups. Pressing a button again steps to the next page in 
 | 8 | Tube | 18 | SyncWave | 27 | Crystal | | |
 | 9 | Crush | | | | | | |
 
-Program 33 is Init.
+Program 33 is **AudioIn** (EXT, for the audio input) and program 34 is Init.
 
 ---
 
@@ -191,6 +217,7 @@ The repository also contains the earlier **YAM 0.05 + Braids** firmware this pro
 
 ## Version history
 
+- **1.5**: MIDI CC control of every sound parameter (YAM numbering), audio input routing (`aud` modulation destination), the AudioIn preset, and an emulated audio input on the emulator page.
 - **1.4**: tall solid pixel font for page names, faster start-up.
 - **1.3**: 80 user slots using the external EEPROM.
 - **1.2**: MIDI and SET settings pages, YAM-style LEDs, saving your own patches, category headings on LOAD.
@@ -201,6 +228,8 @@ The repository also contains the earlier **YAM 0.05 + Braids** firmware this pro
 ### Known limitations
 - Two deliberately extreme test patches (three synced oscillators high up the keyboard with reverb, and three fully modulated wavetables at the top of the range) can overload the processor and crackle. All factory presets run within budget. See `docs/bass-synth-spec.md`.
 - Flash is nearly full (about 64.4 of 64.5 KB), so new features need space made for them first.
+- The audio input reaches only the analog filter and VCA, not the digital effects (see [Audio input](#audio-input)).
+- MIDI CC is received only; turning a knob does not send CCs out.
 
 ---
 

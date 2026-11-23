@@ -51,6 +51,9 @@ class BassVoice {
     this.a1 = 1; this.a2 = 0; this.a3 = 0;
     this.ic1 = 0; this.ic2 = 0; this.dcx = 0; this.dcy = 0; this.vs = 0;
     this.muted = false; this.peak = 0;
+    // Emulated audio input: summed into the analog filter, like the
+    // Shruthi's audio-in jack on the filter board (after the DAC).
+    this.ain = { kind: 'off', level: 0.7, buf: null, pos: 0, t: 0, ph: 0, ph2: [0, 0, 0, 0, 0, 0], seed: 22222, lp: 0 };
     this.events = [];               // [block, bytes] scheduled MIDI (riffs)
     this.lastLcd = ''; this.lastLeds = -1; this.lastLp = null; this.lastEe = -1;
   }
@@ -67,6 +70,11 @@ class BassVoice {
       case 'enc': e.bass_encoder(m.d); break;
       case 'click': e.bass_click(m.long ? 1 : 0); break;
       case 'mute': this.muted = m.on; break;
+      case 'ain':
+        if (m.kind !== undefined) { this.ain.kind = m.kind; this.ain.t = 0; this.ain.pos = 0; }
+        if (m.level !== undefined) this.ain.level = m.level;
+        if (m.buf) this.ain.buf = m.buf;
+        break;
       case 'riff': {
         const now = this.blocks, perSec = BASS_RATE / BASS_BLOCK;
         this.events = m.events.map(([sec, bytes]) => [now + Math.round(sec * perSec), bytes]);
@@ -98,13 +106,48 @@ class BassVoice {
     const k = 2 - (resByte / 255) * 1.92;      // damping: 2 (flat) .. 0.08 (screaming)
     this.a1 = 1 / (1 + g * (g + k)); this.a2 = g * this.a1; this.a3 = g * this.a2;
   }
+  // One sample of the emulated audio-input source at the output rate.
+  audioIn() {
+    const a = this.ain, sr = this.sr;
+    const noise = () => { a.seed = (a.seed * 1103515245 + 12345) >>> 0; return (a.seed >>> 9) / 4194304 - 1; };
+    switch (a.kind) {
+      case 'noise': return noise() * 0.5;
+      case 'file': {
+        const b = a.buf; if (!b || !b.length) return 0;
+        const v = b[a.pos]; a.pos = (a.pos + 1) % b.length; return v;
+      }
+      case 'chord': {
+        // A held minor-ninth chord of detuned saws.
+        const f = [130.81, 155.56, 196.0, 233.08, 293.66, 131.4];
+        let v = 0;
+        for (let k = 0; k < 6; k++) { a.ph2[k] = (a.ph2[k] + f[k] / sr) % 1; v += a.ph2[k] - 0.5; }
+        return v * 0.22;
+      }
+      case 'beat': {
+        // 110 BPM: kick on the beats, snare on 2 and 4, hats on the off-16ths.
+        const step = sr * 60 / 110 / 4, n = Math.floor(a.t / step), ts = (a.t - n * step) / sr, s16 = n % 16;
+        let v = 0;
+        if (s16 % 4 === 0) {
+          const f = 48 + 110 * Math.exp(-ts / 0.03);
+          a.ph = ts === 0 ? 0 : a.ph + f / sr;
+          v += Math.sin(2 * Math.PI * a.ph) * Math.exp(-ts / 0.18) * 0.9;
+        }
+        if (s16 === 4 || s16 === 12) v += (noise() * 0.6 + Math.sin(2 * Math.PI * 190 * ts) * 0.4) * Math.exp(-ts / 0.09) * 0.7;
+        if (s16 % 2 === 1) { const w = noise(); v += (w - a.lp) * Math.exp(-ts / 0.025) * 0.35; a.lp = w; }
+        a.t++;
+        return v;
+      }
+    }
+    return 0;
+  }
   process(out) {
     const n = out.length, cur = this.cur, step = this.step;
     let { pos, ic1, ic2, dcx, dcy, vs, peak } = this;
     for (let i = 0; i < n; i++) {
       if (pos >= BASS_BLOCK) { this.renderBlock(); pos -= BASS_BLOCK; }
       const j = pos | 0, f = pos - j;
-      const x = cur[j] + (cur[j + 1] - cur[j]) * f;
+      let x = cur[j] + (cur[j + 1] - cur[j]) * f;
+      if (this.ain.kind !== 'off') x += this.audioIn() * this.ain.level;
       // DC blocker, then a TPT state-variable filter (2-pole, like the
       // Polivoks) with soft saturation in the band-pass state for grit.
       dcy = x - dcx + 0.9995 * dcy; dcx = x;
