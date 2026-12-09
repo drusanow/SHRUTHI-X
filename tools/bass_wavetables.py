@@ -222,12 +222,12 @@ TABLES = [
     ('vocal', table_vocal),
     ('metal', table_metal),
     ('fold', table_fold),
-    ('digital', table_digital),
     # SHRUTHI X 1.0: leads and pads
     ('sync', table_sync),
     ('reso', table_reso),
     ('strings', table_strings),
-    ('glass', table_glass),
+    # 1.6: 'digital' and 'glass' removed to make room for the chorus,
+    # flanger and echo (their generators stay above).
 ]
 
 # ---- band-limiting and quantization ----------------------------------------

@@ -9,10 +9,10 @@ FW=../../firmware
 AF="-mmcu=atmega644p -Os -w -DF_CPU=20000000 -D__PROG_TYPES_COMPAT__ -fdata-sections -ffunction-sections \
  -fshort-enums -fno-move-loop-invariants -DDISABLE_DEFAULT_UART_RX_ISR -fno-toplevel-reorder -DBASS_BUILD \
  -DATMEGA644P -DSERIAL_RX_0 -mcall-prologues -fno-exceptions -Wl,--gc-sections"
-SHARED="$FW/bass/wavetables.cc $FW/bass/presets.cc $FW/shruthi/oscillator.cc $FW/shruthi/note_stack.cc $FW/shruthi/resources.cc $FW/avrlib/random.cc"
+SHARED="$FW/bass/fx.cc $FW/bass/wavetables.cc $FW/bass/presets.cc $FW/shruthi/oscillator.cc $FW/shruthi/note_stack.cc $FW/shruthi/resources.cc $FW/avrlib/random.cc"
 fail=0
-for t in twin_reverb twin_engine; do
-  extra="$FW/shruthi/resources.cc"; [ $t = twin_engine ] && extra="$SHARED"
+for t in twin_reverb twin_engine twin_fx; do
+  extra="$FW/shruthi/resources.cc"; [ $t = twin_engine ] && extra="$SHARED"; [ $t = twin_fx ] && extra="$FW/bass/fx.cc"
   avr-g++ $AF -I$FW -o $t.elf $t.cc $extra
   g++ -DBASS_BUILD -I ../shim -I $FW -O2 -fwrapv -w -o $t.host $t.cc $extra
   addr=$(avr-nm $t.elf | awk '/ result$/{print $1}' | sed 's/^0080//')

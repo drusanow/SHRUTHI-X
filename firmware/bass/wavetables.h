@@ -7,7 +7,7 @@
 
 namespace bass {
 
-static const uint8_t kNumWavetables = 10;
+static const uint8_t kNumWavetables = 8;
 static const uint8_t kWavetableFrames = 16;
 static const uint8_t kWavetableMips = 3;
 // Mip m: frames of (128 >> m) samples + 1 guard, at byte offset

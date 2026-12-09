@@ -19,6 +19,7 @@ uint8_t bass_leds();
 uint8_t bass_vca();
 uint8_t bass_gate();
 uint8_t bass_cutoff();
+uint8_t bass_pvk();
 const uint8_t* bass_cgram();
 uint8_t bass_get(uint8_t);
 const char* bass_lcd();
@@ -73,15 +74,16 @@ int main() {
   Press(2); Expect(bass_leds() == 0x10, "PVK lights LED 5");
   Press(3); Expect(bass_leds() == 0x20, "AMP lights LED 6");
   Press(4); Expect(bass_leds() == 0x40, "LFO lights the mode LED");
-  Press(4); Press(4); Lcd("VERB");
-  Expect(LcdHas("mix"), "VERB is the third page of button 5");
+  Press(4); Press(4); Lcd("FX");
+  Expect(LcdHas("mix") && LcdHas("dcy") && LcdHas("dmp") && LcdHas("typ") && LcdHas("rvb"),
+         "FX is the third page of button 5, reverb labels");
   Press(5); Expect(bass_leds() == 0x80, "LOAD lights the write LED");
 
   // LOAD: category in capitals, no prefix.
   Lcd("LOAD");
-  Expect(LcdHas("BASS") && LcdHas(">Sub ") && LcdHas("01/35"), "LOAD shows BASS / Sub");
-  bass_encoder(10); Run(60); Lcd("LOAD +10");
-  Expect(LcdHas("LEAD") && LcdHas(">Metal"), "preset 11 is LEAD Metal");
+  Expect(LcdHas("BASS") && LcdHas(">Sub ") && LcdHas("01/44"), "LOAD shows BASS / Sub");
+  bass_encoder(12); Run(60); Lcd("LOAD +12");
+  Expect(LcdHas("LEAD") && LcdHas(">Metal"), "preset 13 is LEAD Metal");
   bass_click(0); Run(10);
   uint8_t metal_shape = bass_get(0);
   bass_pot(0, 127); Run(60); Lcd("LOAD last");
@@ -105,9 +107,9 @@ int main() {
   // Load something else, then the user slot by program change.
   bass_midi(0xc0); bass_midi(0); Run(10);
   Expect(bass_get(0) == 1, "program change 0 loads Sub");
-  bass_midi(0xc0); bass_midi(35 + 2); Run(10);
-  Expect(bass_get(0) == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "program change 37 loads U03");
-  bass_midi(0xc0); bass_midi(35 + 5); Run(10);
+  bass_midi(0xc0); bass_midi(44 + 2); Run(10);
+  Expect(bass_get(0) == metal_shape && memcmp(ee + 68, "Metal", 5) == 0, "program change 46 loads U03");
+  bass_midi(0xc0); bass_midi(44 + 5); Run(10);
   Expect(bass_get(0) == metal_shape, "program change to an empty slot is ignored");
 
   // External slot: save the current sound (Metal2 from U03) to U30.
@@ -119,8 +121,8 @@ int main() {
   Expect(ex[0] == metal_shape && memcmp(ex + 68, "Metal", 5) == 0, "U30 in the external EEPROM");
   Expect(LcdHas("U30/80") && LcdHas("saved"), "LOAD shows U30 saved");
   bass_midi(0xc0); bass_midi(0); Run(10);
-  bass_midi(0xc0); bass_midi(35 + 29); Run(10);
-  Expect(bass_get(0) == metal_shape, "program change 64 loads U30");
+  bass_midi(0xc0); bass_midi(44 + 29); Run(10);
+  Expect(bass_get(0) == metal_shape, "program change 73 loads U30");
   bass_encoder(1); Run(80); Lcd("U31");
   Expect(LcdHas("U31/80") && LcdHas("(empty)"), "U31 empty");
   bass_encoder(-1); Run(80); Lcd("U30 browse");
@@ -170,15 +172,54 @@ int main() {
   Expect(bass_get(20) == 0, "CC14 sets the cutoff");
   Lcd("FILT after CC");
   bass_midi(0xb1); bass_midi(16); bass_midi(127); Run(10);
-  Expect(bass_get(10) == 22, "CC16 sets osc 3 shape (scaled to the last shape)");
+  Expect(bass_get(10) == 20, "CC16 sets osc 3 shape (scaled to the last shape)");
   bass_midi(0xb1); bass_midi(73); bass_midi(64); Run(10);
   Expect(bass_get(25) == 64, "CC73 sets amp attack");
   bass_midi(0xb1); bass_midi(22); bass_midi(0); Run(10);
   Expect((int8_t)bass_get(2) == -24, "CC22 sets osc 1 range (signed)");
 
-  // AudioIn preset (program 33): oscillators off, VCA held open by the
+  // FX type (CC94) shares the bits byte with the bit reduction (CC48).
+  Press(4); Press(4); Press(4);  // LFO MOD FX
+  bass_midi(0xb1); bass_midi(48); bass_midi(127); Run(10);
+  bass_midi(0xb1); bass_midi(94); bass_midi(127); Run(60); Lcd("FX echo");
+  Expect(bass_get(81) == 0x37 && LcdHas("tim") && LcdHas("fbk") && LcdHas("ech"),
+         "CC94 sets the echo, labels follow, bits kept");
+  bass_midi(0xb1); bass_midi(94); bass_midi(40); Run(60); Lcd("FX chorus");
+  Expect(bass_get(81) == 0x17 && LcdHas("rat") && LcdHas("dep") && LcdHas("cho"),
+         "chorus labels");
+  bass_midi(0xb1); bass_midi(48); bass_midi(0); Run(10);
+  Expect(bass_get(81) == 0x10, "CC48 changes only the bits");
+  // Chorus, flanger and echo make sound (a held note, mix up).
+  for (uint8_t t = 0; t < 4; ++t) {
+    bass_midi(0xb1); bass_midi(94); bass_midi(t * 32 + 1);
+    bass_midi(0xb1); bass_midi(91); bass_midi(100);
+    bass_midi(0x91); bass_midi(48); bass_midi(100);
+    int peak = 0, changes = 0; uint8_t last = 128;
+    for (int i = 0; i < 400; ++i) {
+      const uint8_t* b = bass_render();
+      for (int j = 0; j < 40; ++j) {
+        int v = b[j] - 128; if (v < 0) v = -v; if (v > peak) peak = v;
+        changes += b[j] != last; last = b[j];
+      }
+    }
+    bass_midi(0x81); bass_midi(48); bass_midi(0); Run(200);
+    char what[64]; snprintf(what, sizeof what, "FX type %u: audible (peak %d)", t, peak);
+    Expect(peak > 30 && changes > 1000, what);
+  }
+  bass_midi(0xb1); bass_midi(91); bass_midi(0); Run(10);
+
+  // Polivoks modes (CC85): bit 0 BP, bit 1 overdrive, bit 2 FM; the
+  // routing byte's bits 1/0 are active-low.
+  bass_midi(0xb1); bass_midi(85); bass_midi(127); Run(10);
+  Expect(bass_get(24) == 7 && bass_pvk() == 0, "bpOF: BP, overdrive and FM on");
+  bass_midi(0xb1); bass_midi(85); bass_midi(16); Run(10);
+  Expect(bass_get(24) == 1 && bass_pvk() == 3, "bp: extras off");
+  bass_midi(0xb1); bass_midi(85); bass_midi(32); Run(10);
+  Expect(bass_get(24) == 2 && bass_pvk() == 5, "lpOD: overdrive on");
+
+  // AudioIn preset (program 42): oscillators off, VCA held open by the
   // "aud" slot with no note playing, LFO moving the cutoff.
-  bass_midi(0xc1); bass_midi(33); Run(300);
+  bass_midi(0xc1); bass_midi(42); Run(300);
   Expect(bass_get(0) == 0 && bass_get(5) == 0 && bass_get(10) == 0, "AudioIn: oscillators off");
   Expect(bass_gate() == 0 && bass_vca() == 255, "AudioIn: VCA open without a note");
   {

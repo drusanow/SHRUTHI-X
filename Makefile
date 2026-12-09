@@ -51,7 +51,7 @@ wasm:
 bass-twins: sim
 	bash host/test/twins.sh
 bass-bitexact: bass sim host
-	for s in saw1 tail t_saw3_rfx t_wt3x_rfx_hi t_morph3_top t_sync_r_top t_mod_wt wtchk_2_64_48; do bash host/bitexact.sh sim/scenarios/bass/$$s.txt || exit 1; done
+	for s in saw1 tail t_saw3_rfx t_wt3x_rfx_hi t_morph3_top t_sync_r_top t_mod_wt wtchk_2_64_48 t_wt3x_cho_hi t_wt3x_flg_top t_wt3x_ech_hi; do bash host/bitexact.sh sim/scenarios/bass/$$s.txt || exit 1; done
 
 # Real-time browser page for the bass firmware (engine = bass_engine.wasm).
 web-bass: bass wasm

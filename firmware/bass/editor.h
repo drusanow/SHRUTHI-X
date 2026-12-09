@@ -38,6 +38,7 @@ enum ParamType {
   PT_CHANNEL,
   PT_MIDI_OUT,
   PT_POT_MODE,
+  PT_FX_TYPE,
   PT_NONE,
 };
 
@@ -49,6 +50,10 @@ static const uint8_t kOfsSettings = 0xe0;
 static const uint8_t kOfsModSource = 0xf0;
 static const uint8_t kOfsModDestination = 0xf1;
 static const uint8_t kOfsModAmount = 0xf2;
+// Patch::bits holds two parameters: bits removed (low nibble) and the
+// effect type (high nibble).
+static const uint8_t kOfsBits = 0xf3;
+static const uint8_t kOfsFxType = 0xf4;
 static const uint8_t kOfsSaveSlot = 0xfb;
 static const uint8_t kOfsCursor = 0xfc;
 static const uint8_t kOfsChar = 0xfd;

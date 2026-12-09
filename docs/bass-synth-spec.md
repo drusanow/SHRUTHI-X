@@ -135,15 +135,15 @@ David asked for: rename to SHRUTHI X; more oscillator mix options (ring, sum, ha
 | 0–14 | 3 × osc: shape, param, range (±24 semitones), detune (±64 ≈ ±50 cents), level |
 | 15–17 | sub level, sub shape (square, triangle or pulse, at −1 or −2 octaves), noise |
 | 18–19 | drive (1–16×), fold (1–9×) |
-| 20–24 | cutoff, resonance, filter env amount (±63), keytrack, Polivoks mode (LP/BP) |
+| 20–24 | cutoff, resonance, filter env amount (±63), keytrack, Polivoks mode (0–7: bit 0 BP, bit 1 overdrive, bit 2 FM feedback; v1.6) |
 | 25–32 | amp ADSR, filter ADSR |
 | 33–36 | pitch env (±63 → ±31 semitones, for punch), pitch decay, glide, legato |
 | 37–40 | LFO 1 rate, shape; LFO 2 rate, shape |
-| 41–43 | reverb mix (0 = off, analog VCA), decay, damping |
+| 41–43 | effect mix (0 = off, analog VCA), effect p1, p2 (reverb: decay, damping; chorus: rate, depth; flanger: rate, feedback; echo: time, feedback) |
 | 44–67 | modulation matrix: 8 × (source, destination, amount) |
 | 68–75 | name |
 | 76–77 | osc 2 operator (sum, ring, xor, hard sync, soft sync, ring + sync), osc 3 sync (off, hard, soft) |
-| 78–81 | dirt shape, level into the filter (64 = unity), decimate (0–15), bits removed (0–7) |
+| 78–81 | dirt shape, level into the filter (64 = unity), decimate (0–15), byte 81: bits removed (low nibble, 0–7) and effect type (high nibble, 0 reverb, 1 chorus, 2 flanger, 3 echo; v1.6) |
 
 ## UI (v1.2)
 
@@ -157,7 +157,7 @@ LEDs follow YAM's layout (one row of 8 over the 6 buttons: two over button 1, on
 | 2 | 3 | MIX (os1 os2 os3 sub) · OPS (op2 sy3 noi sbw) · DIRT (drv fld shp bit) |
 | 3 | 4 / 5 | FILT (cut res env trk) · PVK (mod gai drv dec) |
 | 4 | 6 | AMP · FENV (ADSR) · PTCH (pen pdc gld lgt) |
-| 5 | mode | LFO (rt1 sh1 rt2 sh2) · MOD (src dst amt slt) · VERB (mix dcy dmp drv) |
+| 5 | mode | LFO (rt1 sh1 rt2 sh2) · MOD (src dst amt slt) · FX (mix p1 p2 typ; p1/p2 labels follow the type; was VERB before 1.6) |
 | 6 | write | LOAD · SAVE (write LED blinks) · MIDI (chn out prg bnd) · SET (tun oct pot) |
 
 **LOAD:** any knob or the encoder picks a program: the 34 factory presets (category in capitals on the top line: BASS, LEAD, PAD, PERC, INIT; no prefix in the name), then the 80 user slots (USER, U01-U80; "(empty)" if unused, "(n/a)" for U25-U80 without the external EEPROM). Push loads. MIDI Program Change 0-33 = presets, 34-113 = user slots (empty slots are ignored).
@@ -300,3 +300,24 @@ David asked for MIDI CC control like YAM's, the audio input working (external au
 **Flash and RAM:** 64.43 of 64.5 KB. Made room with a table-driven `FormatValue` (-~170 B), the unused 256-byte alignment of `soft_clip` (-160 B; only the shaper rebuild reads it), `Engine::Init` relying on .bss (long press now loads the Init preset) and a shorter settings check. RAM: panel event queue 16 → 8 (stack headroom back to ~147 B in the worst stress scenario).
 
 Verified: host UI test (CCs incl. aliases and signed ranges, AudioIn: oscillators off, VCA 255 with no note, cutoff sweep; Sub keeps the VCA closed), AVR in simavr (CC74/CC16 change the patch bytes; AudioIn holds `vca_` at 255 with no note), bit-exact, twins, external EEPROM test, page tests (audio input audible through AudioIn with no keys, silent behind Sub), CPU (factory presets +~90 cycles at most, p26_hi 19.1k peak, 0 underruns).
+
+## SHRUTHI X 1.6
+
+David asked for a chorus and for more interesting sounds from what is already there; he agreed to drop the digital and glass wavetables to free flash.
+
+**Wavetables:** 8 tables (shapes 13-20: wanl whrm wvoc wmtl wfld wsyn wres wstr); removing `wdig` and `wgls` freed 7.2 KB (flash 64.43 → 57.2 KB before the new code). Shapes after wfld moved down: user patches saved with shapes 18-22 need their shape re-selected (21-22 now read as off). Factory presets remapped (PPG harmonic, Evolve harmonic, Crystal metal).
+
+**Polivoks modes:** `filter_mode` 0-7 = bit 0 BP, bit 1 overdrive, bit 2 FM feedback (names `lp bp lpOD bpOD lpFM bpFM lpOF bpOF`). The board's routing byte (panel shift register) is `(BP ? 0 : 4) | (OD ? 0 : 2) | (FM ? 0 : 1)`: bits 1/0 are active-low, as in YAM, so 1.5 and earlier sent both extras off. Old patches (0/1) are unchanged. Emulator: overdrive = tanh(4x)·0.6 on the filter input; FM = cutoff × 2^(2.5 · band-pass state), coefficients per sample.
+
+**Effects:** the reverb's 2 KB holds one of four effects (type in the high nibble of byte 81, so the patch stays 82 bytes and the EEPROM layout is unchanged; old patches have 0 = reverb). The editor maps two virtual offsets onto byte 81 (`kOfsBits` 0xf3, `kOfsFxType` 0xf4); the DIRT `bit` knob and CC48 change only the low nibble. A type change (or switching the effect on) clears the memory one page per block, as for the reverb. All four apply the amp envelope digitally (the analog VCA stays open), as the reverb does.
+- Chorus / flanger (`bass/fx.{h,cc}`): full rate, one circular line of 2048 int8 samples (52 ms). Triangle LFO per block (`phase += 3 + p1²/32`, 0.06-7.6 Hz); chorus delay 196 + tri·p2/64 samples (5-18 ms), no feedback; flanger 4 + tri·196/256 samples (0.1-5 ms), feedback p2·15/8 (max 238/256). The delay (10.6) moves to its target over the block: the read position advances 1 − step per sample (8.8, exact, no drift), linear interpolation between line[ri] and line[ri+1]. Write: sat(x + d·fb/256). Out: sat(sat(x + d·h/256) − x·h/256), h = mix (0..254)/2, so full mix is an even blend. The 40-sample loop is AVR asm (`bass_fx_mod`, ~55 cycles/sample, all multiplies `mulsu`) with a C twin; twin test `host/test/twin_fx.cc` (random line, inputs, advances across the wrap, all feedback and wet values).
+- Echo: at the reverb's 3.92 kHz tick on the group average, line 2048 ticks (522 ms); time 64 + 15·p1 ticks (16-502 ms), moving one tick per block toward a new setting (pitch bend on time changes; a fresh line starts at the set time); feedback through a one-pole lowpass (k = 1/2), p2·15/8. Output through the reverb's wet interpolation (`WetGroup`). Plain C.
+- Shedding (overload guard): chorus/flanger output dry for that block; echo holds its wet value like the reverb.
+
+**CPU** (pb_avg / pb_max per block, of 20,480): t_wt3x_cho_hi 18.8k / 19.4k, t_wt3x_cho_top 19.2k / 19.8k, flanger the same, echo 16.9k / 17.1k (reverb on the same patch: 18.3k / 18.7k). The stress scenarios that overloaded in 1.5 still do; t_sqr3_r_top, already over budget at its peak in 1.5 (20.85k, 0 glitches), now shows 2 glitches at a 21.0k peak with the same average (20.05k).
+
+**Presets:** 44 (12 BASS, 13 LEAD, 11 PAD, 6 PERC, AudioIn = 42, Init = 43; user slots are programs 44-123): Drive (lpOD), Liquid (chorus), Howl (bpFM), Jet (flanger), Dub (echo, wheel → echo level), Siren (echo, LFO on pitch), Ensemble (chorus), Flange (flanger), DubStab (echo).
+
+**Flash and RAM:** 58.7 of 64.5 KB. RAM +8 B (fx state); stack headroom unchanged (`min_sp` 0x108b in every effect scenario).
+
+Verified: host UI test (FX page labels per type, CC94/CC48 sharing byte 81, all four effects audible, PVK CC85 → routing byte), twins (twin_fx identical), bit-exact on three new effect scenarios (t_wt3x_cho_hi, t_wt3x_flg_top, t_wt3x_ech_hi), ext_test (U25 = program 68), page tests (savetest, rttest, aintest, new fxtest: each new preset audible, filter-mode indicator, FX page).

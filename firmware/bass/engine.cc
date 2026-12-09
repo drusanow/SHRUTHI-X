@@ -9,6 +9,7 @@
 #include "avrlib/random.h"
 #include "avrlib/resources_manager.h"
 #include "bass/reverb.h"
+#include "bass/fx.h"
 #include "bass/wavetable_osc.h"
 #include "bass/audio_io.h"
 #include "bass/presets.h"
@@ -117,6 +118,9 @@ shruthi::NoteStack note_stack;
 /* static */ uint8_t Engine::reverb_shed_;
 /* static */ uint16_t Reverb::o1_;
 /* static */ uint16_t Reverb::o2_;
+/* static */ uint16_t DelayFx::delay_;
+/* static */ uint16_t DelayFx::phase_;
+/* static */ int8_t DelayFx::lp_;
 
 // Mixer inputs, laid out in two pairs so the mixer loop can reach both
 // buffers of a pair from one Z pointer (ld Z+ / ldd Z+39).
@@ -139,6 +143,7 @@ static int8_t reverb_last;
 static uint32_t sub_phase;      // 8.16 fractional phase of the sub
 static uint32_t sub_increment;
 static bool reverb_active;
+static uint8_t fx_type = 0xff;  // FxType while active, 0xff: off
 static uint8_t reverb_pages_to_clear;  // > 0: tank muted, clearing
 
 /* static */
@@ -424,14 +429,17 @@ void Engine::UpdateControl() {
     vca_ = level;
     digital_gain_target_ = 255;
   }
-  if (patch_.reverb_mix) {
-    if (!reverb_active) {
+  // Effect type: high nibble of bits. A new type (or switching the effect
+  // on) clears the shared memory first.
+  uint8_t type = patch_.reverb_mix ? (patch_.bits >> 4) & 3 : 0xff;
+  if (type != fx_type) {
+    fx_type = type;
+    reverb_active = type != 0xff;
+    if (reverb_active) {
       reverb_pages_to_clear = kReverbPages;
       reverb_last = 0;
-      reverb_active = true;
+      DelayFx::Reset(type);
     }
-  } else {
-    reverb_active = false;
   }
 }
 
@@ -1034,8 +1042,9 @@ void Engine::Mix() {
   // average, then dry + linearly interpolated wet. The wet signal is scaled
   // once per tick. Decay 0..127 -> loop gain 160..244; damping 0..127 ->
   // loop lowpass coefficient 255 (open) .. 17.
-  Reverb::set_params(160 + ((patch_.reverb_decay * 85) >> 7),
-                     255 - ((patch_.reverb_damp * 15) >> 3));
+  const uint8_t p1 = patch_.reverb_decay, p2 = patch_.reverb_damp;
+  const uint8_t type = fx_type;
+  Reverb::set_params(160 + ((p1 * 85) >> 7), 255 - ((p2 * 15) >> 3));
   uint8_t wet_gain = reverb_wet_;
   uint8_t shed = reverb_shed_;
   if (reverb_pages_to_clear) {
@@ -1044,17 +1053,42 @@ void Engine::Mix() {
     Reverb::ClearPage(--reverb_pages_to_clear);
     shed = 1;
   }
-  if (!shed) Reverb::UpdateLfos();
   // Digital VCA gain in 8.8 fixed point, 4 steps per block of
   // delta * 256 / 4: the last one lands exactly on the target.
   uint16_t dg = static_cast<uint16_t>(digital_gain_) << 8;
   int16_t dg_inc = (static_cast<int16_t>(digital_gain_target_) -
                     static_cast<int16_t>(digital_gain_)) * 64;
+  if (type == FX_CHORUS || type == FX_FLANGER) {
+    // Full-rate modulated delay; when shedding, dry only.
+    for (uint8_t k = 0; k < kReverbTicks; ++k) {
+      dg += dg_inc;
+      VcaGroup(d + k * kReverbGroup, dg >> 8);
+    }
+    const int8_t* y = reinterpret_cast<const int8_t*>(dry);
+    if (shed) {
+      for (uint8_t i = 0; i < kAudioBlockSize; ++i) out[i] = y[i] ^ 0x80;
+    } else {
+      DelayFx::Mod(y, out, DelayFx::ModBlock(type, p1, p2), wet_gain);
+    }
+    digital_gain_ = digital_gain_target_;
+    Decimate(block, patch_.decimate);
+    audio_commit_block();
+    return;
+  }
+  if (!shed) {
+    if (type == FX_ECHO) {
+      DelayFx::EchoBlock(p1, p2);
+    } else {
+      Reverb::UpdateLfos();
+    }
+  }
   int8_t wet = reverb_last;
   for (uint8_t k = 0; k < kReverbTicks; ++k) {
     dg += dg_inc;
     int8_t avg = VcaGroup(d, dg >> 8);
-    int8_t w = shed ? wet : S8U8MulShift8(Reverb::Tick(avg), wet_gain);
+    int8_t w = shed ? wet : S8U8MulShift8(
+        type == FX_ECHO ? DelayFx::EchoTick(avg) : Reverb::Tick(avg),
+        wet_gain);
     // Wet in 8.8 fixed point: 10 steps of (w - wet) * 25.5 end within one
     // LSB of w (25.6 could overflow 16 bits); the next group starts on w.
     int16_t delta = static_cast<int16_t>(w) - wet;

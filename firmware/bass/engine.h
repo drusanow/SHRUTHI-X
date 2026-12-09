@@ -37,8 +37,10 @@ class Engine {
   static uint8_t resonance() { return resonance_; }
   static uint8_t vca() { return vca_; }
   static uint8_t pvk_routing_byte() {
-    // bit 2: Polivoks low-pass mode; bits 1/0: CV1/CV2 outputs idle.
-    return (patch_.filter_mode == FILTER_LP ? 4 : 0) | 3;
+    // bit 2: low-pass mode; bit 1: overdrive off; bit 0: FM feedback off
+    // (bits 1/0 are active-low, as in YAM).
+    uint8_t m = patch_.filter_mode;
+    return (m & 1 ? 0 : 4) | (m & 2 ? 0 : 2) | (m & 4 ? 0 : 1);
   }
   static uint8_t gate() { return gate_; }
   // Overload guard (main.cc): set when playback is less than one block

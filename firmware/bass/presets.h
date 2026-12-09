@@ -9,7 +9,7 @@
 
 namespace bass {
 
-static const uint8_t kNumPresets = 35;
+static const uint8_t kNumPresets = 44;
 // Unpacks factory preset n into a patch.
 void ReadPreset(uint8_t n, uint8_t* patch);
 extern const prog_char preset_names[kNumPresets][8] PROGMEM;

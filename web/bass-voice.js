@@ -47,7 +47,7 @@ class BassVoice {
     this.cur = new Float32Array(BASS_BLOCK + 1);
     this.pos = BASS_BLOCK;          // render a block on the first sample
     this.blocks = 0;
-    this.lp = true; this.cutByte = -1; this.resByte = -1; this.vcaTarget = 0;
+    this.lp = true; this.od = false; this.fm = false; this.fc = 1000; this.k = 2; this.cutByte = -1; this.resByte = -1; this.vcaTarget = 0;
     this.a1 = 1; this.a2 = 0; this.a3 = 0;
     this.ic1 = 0; this.ic2 = 0; this.dcx = 0; this.dcy = 0; this.vs = 0;
     this.muted = false; this.peak = 0;
@@ -96,7 +96,8 @@ class BassVoice {
     const cut = e.bass_cutoff(), res = e.bass_resonance();
     if (cut !== this.cutByte || res !== this.resByte) this.coeffs(cut, res);
     this.vcaTarget = e.bass_vca() / 255;
-    this.lp = !!(e.bass_pvk() & 4);
+    const pvk = e.bass_pvk();
+    this.lp = !!(pvk & 4); this.od = !(pvk & 2); this.fm = !(pvk & 1);
     this.blocks++;
   }
   coeffs(cutByte, resByte) {
@@ -104,6 +105,7 @@ class BassVoice {
     const fc = Math.min(18000, 16 * Math.pow(2, cutByte / 24.5), this.sr * 0.45);
     const g = Math.tan(Math.PI * fc / this.sr);
     const k = 2 - (resByte / 255) * 1.92;      // damping: 2 (flat) .. 0.08 (screaming)
+    this.g = g; this.k = k; this.fc = fc;
     this.a1 = 1 / (1 + g * (g + k)); this.a2 = g * this.a1; this.a3 = g * this.a2;
   }
   // One sample of the emulated audio-input source at the output rate.
@@ -151,9 +153,18 @@ class BassVoice {
       // DC blocker, then a TPT state-variable filter (2-pole, like the
       // Polivoks) with soft saturation in the band-pass state for grit.
       dcy = x - dcx + 0.9995 * dcy; dcx = x;
-      const v3 = dcy - ic2;
-      const v1 = this.a1 * ic1 + this.a2 * v3;
-      const v2 = ic2 + this.a2 * ic1 + this.a3 * v3;
+      let a1 = this.a1, a2 = this.a2, a3 = this.a3, inp = dcy;
+      // Polivoks board extras: overdrive clips the filter input hard;
+      // FM feedback sweeps the cutoff with the band-pass output.
+      if (this.od) inp = Math.tanh(inp * 4) * 0.6;
+      if (this.fm) {
+        const fc = Math.min(this.fc * Math.pow(2, ic1 * 2.5), this.sr * 0.45);
+        const g = Math.tan(Math.PI * fc / this.sr);
+        a1 = 1 / (1 + g * (g + this.k)); a2 = g * a1; a3 = g * a2;
+      }
+      const v3 = inp - ic2;
+      const v1 = a1 * ic1 + a2 * v3;
+      const v2 = ic2 + a2 * ic1 + a3 * v3;
       ic1 = 2 * v1 - ic1; ic1 = ic1 / (1 + 0.15 * Math.abs(ic1));
       ic2 = 2 * v2 - ic2;
       vs += (this.vcaTarget - vs) * 0.01;
@@ -176,7 +187,8 @@ class BassVoice {
     const t = new Uint8Array(e.memory.buffer, e.bass_lcd(), 33);
     let lcd = '';
     for (let i = 0; i < 33; i++) lcd += String.fromCharCode(t[i] || 32);
-    const leds = e.bass_leds(), lp = this.lp;
+    const leds = e.bass_leds();
+    const lp = (this.lp ? 'LP' : 'BP') + (this.od ? ' · overdrive' : '') + (this.fm ? ' · FM' : '');
     const m = { t: 'ui', peak: this.peak };
     this.peak = 0;
     if (force || lcd !== this.lastLcd) { m.lcd = lcd; this.lastLcd = lcd; }

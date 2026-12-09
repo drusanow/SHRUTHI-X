@@ -50,13 +50,23 @@
   "cat": "BASS"
  },
  {
+  "name": "Drive",
+  "d": "Polivoks overdrive: saw + sub growling through the low-pass",
+  "cat": "BASS"
+ },
+ {
+  "name": "Liquid",
+  "d": "triangle + soft saw, slow chorus, round and wide",
+  "cat": "BASS"
+ },
+ {
   "name": "Metal",
   "d": "envelope scans the metal table",
   "cat": "LEAD"
  },
  {
   "name": "PPG",
-  "d": "digital + analog tables, S&H scan",
+  "d": "harmonic + analog tables, S&H scan",
   "cat": "LEAD"
  },
  {
@@ -95,6 +105,26 @@
   "cat": "LEAD"
  },
  {
+  "name": "Howl",
+  "d": "Polivoks FM feedback in band-pass: vocal, snarling",
+  "cat": "LEAD"
+ },
+ {
+  "name": "Jet",
+  "d": "super saw through a feedback flanger sweep",
+  "cat": "LEAD"
+ },
+ {
+  "name": "Dub",
+  "d": "square lead into a long dark echo, wheel brings up the echo",
+  "cat": "LEAD"
+ },
+ {
+  "name": "Siren",
+  "d": "dub siren: square wobbles in pitch, echo trails",
+  "cat": "LEAD"
+ },
+ {
   "name": "VoxPad",
   "d": "formant scan, big dark reverb",
   "cat": "PAD"
@@ -121,7 +151,7 @@
  },
  {
   "name": "Evolve",
-  "d": "digital tables scanned by S&H and slow LFO",
+  "d": "vocal and harmonic tables scanned by S&H and slow LFO",
   "cat": "PAD"
  },
  {
@@ -136,7 +166,17 @@
  },
  {
   "name": "Crystal",
-  "d": "glass table drifting over a triangle, huge tail",
+  "d": "metal table drifting over a triangle, huge tail",
+  "cat": "PAD"
+ },
+ {
+  "name": "Ensemble",
+  "d": "detuned saws and strings table in a deep chorus",
+  "cat": "PAD"
+ },
+ {
+  "name": "Flange",
+  "d": "vocal-table pad with a slow, deep flanger",
   "cat": "PAD"
  },
  {
@@ -162,6 +202,11 @@
  {
   "name": "Zap",
   "d": "FM blip xor square, steep pitch dive",
+  "cat": "PERC"
+ },
+ {
+  "name": "DubStab",
+  "d": "saw + fifth stab, resonant pluck, echo tail",
   "cat": "PERC"
  },
  {

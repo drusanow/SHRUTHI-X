@@ -7,6 +7,7 @@
 #include "avrlib/op.h"
 #include "avrlib/time.h"
 #include "bass/engine.h"
+#include "bass/fx.h"
 #include "bass/patch.h"
 #include "bass/presets.h"
 #include "bass/storage.h"
@@ -20,6 +21,7 @@ using shruthi::display;
 #define OFS(field) static_cast<uint8_t>(__builtin_offsetof(Patch, field))
 
 static const uint8_t kNumPages = 18;
+static const uint8_t kFxPage = 13;
 static const uint8_t kLoadPage = 14;
 static const uint8_t kSavePage = 15;
 
@@ -32,12 +34,12 @@ static const uint8_t kSavePage = 15;
 static const uint8_t kLed1 = 0x01, kLed2 = 0x02, kLed3 = 0x04, kLed4 = 0x08,
     kLed5 = 0x10, kLed6 = 0x20, kLedMode = 0x40, kLedWrite = 0x80;
 
-// MIDI CC map: the controller for each parameter of pages OSC1..VERB (0 =
+// MIDI CC map: the controller for each parameter of pages OSC1..FX (0 =
 // none). YAM's numbers where YAM has the parameter (osc 1/2, sub, noise,
 // cutoff, resonance, filter env 102, envelopes 104-111, LFOs 112/113/
 // 116/117, glide 84, legato 68, filter mode 85); free controllers for the
 // rest (osc 3 16-19, osc 1 detune 40, levels 41-43, operators and dirt
-// 44-48, PVK 49-50, pitch envelope 51-52, reverb 91-93). Second numbers as
+// 44-48, PVK 49-50, pitch envelope 51-52, effect 91-94). Second numbers as
 // in YAM / General MIDI: 74 cutoff, 71 resonance, 73 and 72 amp attack and
 // release, 5 glide.
 static const uint8_t kNumCcPages = 14;
@@ -55,7 +57,7 @@ static const prog_uint8_t cc_map[kNumCcPages * 4] PROGMEM = {
    51,  52,  84,  68,  // PTCH
   113, 112, 117, 116,  // LFO
     0,   0,   0,   0,  // MOD
-   91,  92,  93,   0,  // VERB
+   91,  92,  93,  94,  // FX
 };
 static const prog_uint8_t cc_alias[][2] PROGMEM = {
   { 74, 14 }, { 71, 15 }, { 73, 108 }, { 72, 111 }, { 5, 84 },
@@ -97,7 +99,7 @@ static const PageDef pages[kNumPages] PROGMEM = {
     { OFS(drive), PT_UNSIGNED, 0, 127, "drv" },
     { OFS(fold), PT_UNSIGNED, 0, 127, "fld" },
     { OFS(dirt_shape), PT_DIRT, 0, DIRT_LAST - 1, "shp" },
-    { OFS(bits), PT_BITS, 0, 7, "bit" } } },
+    { kOfsBits, PT_BITS, 0, 7, "bit" } } },
   { 2, kLed4, "FILT", {
     { OFS(cutoff), PT_UNSIGNED, 0, 127, "cut" },
     { OFS(resonance), PT_UNSIGNED, 0, 127, "res" },
@@ -133,11 +135,12 @@ static const PageDef pages[kNumPages] PROGMEM = {
     { kOfsModDestination, PT_MOD_DESTINATION, 0, DST_LAST - 1, "dst" },
     { kOfsModAmount, PT_SIGNED, -63, 63, "amt" },
     { kOfsModSlot, PT_SLOT, 0, kNumModSlots - 1, "slt" } } },
-  { 4, kLedMode, "VERB", {
+  // Labels of p1 / p2 follow the type (fx_labels below).
+  { 4, kLedMode, "FX", {
     { OFS(reverb_mix), PT_UNSIGNED, 0, 127, "mix" },
     { OFS(reverb_decay), PT_UNSIGNED, 0, 127, "dcy" },
     { OFS(reverb_damp), PT_UNSIGNED, 0, 127, "dmp" },
-    { OFS(drive), PT_UNSIGNED, 0, 127, "drv" } } },
+    { kOfsFxType, PT_FX_TYPE, 0, FX_LAST - 1, "typ" } } },
   { 5, kLedWrite, "LOAD", {
     { kOfsPreset, PT_PRESET, 0, kNumPrograms - 1, "prs" },
     { kOfsPreset, PT_PRESET, 0, kNumPrograms - 1, "prs" },
@@ -271,14 +274,16 @@ static const prog_char shape_names[kNumShapes][5] PROGMEM = {
   "off", "saw", "sqr", "tri", "csaw", "mrph", "ssaw", "ssqr", "sfld", "3saw",
   "fm", "czrs", "vosm",
   // wavetables
-  "wanl", "whrm", "wvoc", "wmtl", "wfld", "wdig",
-  // SHRUTHI X 1.1: sync sweep, resonant sweep, strings, glass
-  "wsyn", "wres", "wstr", "wgls",
+  "wanl", "whrm", "wvoc", "wmtl", "wfld",
+  // SHRUTHI X 1.1: sync sweep, resonant sweep, strings
+  "wsyn", "wres", "wstr",
 };
 static const prog_char sub_names[6][5] PROGMEM = {
   "sq1", "tr1", "pl1", "sq2", "tr2", "pl2",
 };
-static const prog_char filter_names[FILTER_LAST][5] PROGMEM = { "lp", "bp" };
+static const prog_char filter_names[FILTER_LAST][5] PROGMEM = {
+  "lp", "bp", "lpOD", "bpOD", "lpFM", "bpFM", "lpOF", "bpOF",
+};
 static const prog_char lfo_names[LFO_LAST][5] PROGMEM = {
   "tri", "sin", "sqr", "sdn", "sup", "s&h",
 };
@@ -309,12 +314,19 @@ static const prog_char midi_out_names[MIDI_OUT_LAST][5] PROGMEM = {
   "off", "thr",
 };
 static const prog_char pot_mode_names[2][5] PROGMEM = { "jmp", "snp" };
+static const prog_char fx_names[FX_LAST][5] PROGMEM = {
+  "rvb", "cho", "flg", "ech",
+};
+// FX page: labels of p1 and p2 for each type.
+static const prog_char fx_labels[FX_LAST][7] PROGMEM = {
+  "dcydmp", "ratdep", "ratfbk", "timfbk",
+};
 
 struct NameTable {
   const prog_char* names;  // [count][5]
   uint8_t count;
 };
-// Indexed by ParamType - PT_SHAPE, up to PT_POT_MODE.
+// Indexed by ParamType - PT_SHAPE, up to PT_FX_TYPE.
 static const NameTable name_tables[] PROGMEM = {
   { shape_names[0], kNumShapes },
   { sub_names[0], 6 },
@@ -332,6 +344,7 @@ static const NameTable name_tables[] PROGMEM = {
   { channel_names[0], 1 },  // 0 = omni, then numbers
   { midi_out_names[0], MIDI_OUT_LAST },
   { pot_mode_names[0], 2 },
+  { fx_names[0], FX_LAST },
 };
 
 /* static */ uint8_t Editor::page_;
@@ -457,6 +470,10 @@ uint8_t Editor::Get(uint8_t offset) {
   if (is_settings(offset)) {
     return reinterpret_cast<uint8_t*>(&settings)[offset - kOfsSettings];
   }
+  if (offset == kOfsBits || offset == kOfsFxType) {
+    uint8_t b = Engine::patch().bits;
+    return offset == kOfsBits ? b & 0x0f : (b >> 4) & 3;
+  }
   if (offset >= kOfsModSource) {
     offset = kModMatrixOffset + slot_ * 3 + (offset - kOfsModSource);
   }
@@ -491,7 +508,11 @@ void Editor::Set(uint8_t offset, uint8_t value) {
     Storage::SettingsChanged();
     return;
   }
-  if (offset >= kOfsModSource) {
+  if (offset == kOfsBits || offset == kOfsFxType) {
+    uint8_t b = Engine::patch().bits;
+    value = offset == kOfsBits ? (b & 0xf0) | value : (b & 0x0f) | (value << 4);
+    offset = OFS(bits);
+  } else if (offset >= kOfsModSource) {
     offset = kModMatrixOffset + slot_ * 3 + (offset - kOfsModSource);
   }
   Engine::SetParameter(offset, value);
@@ -524,7 +545,7 @@ void Editor::OnPot(uint8_t index, uint8_t value) {
   uint8_t bit = 1 << index;
   if (settings.pot_snap && !(pot_snapped_ & bit) &&
       (p.offset < kPatchSize ||
-       (p.offset >= kOfsModSource && p.offset <= kOfsModAmount))) {
+       (p.offset >= kOfsModSource && p.offset <= kOfsFxType))) {
     uint8_t raw = Get(p.offset);
     int16_t current = p.type == PT_SIGNED ? static_cast<int8_t>(raw) : raw;
     int8_t last = pot_last_[index];
@@ -655,7 +676,7 @@ void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
     return;
   }
   if (p.type == PT_SLOT) raw += 1;  // shown as 1..8
-  if (p.type >= PT_SHAPE && p.type <= PT_POT_MODE) {
+  if (p.type >= PT_SHAPE && p.type <= PT_FX_TYPE) {
     // Named values; out-of-range values (e.g. sent by NRPN) show as numbers.
     NameTable t;
     memcpy_P(&t, &name_tables[p.type - PT_SHAPE], sizeof(t));
@@ -682,13 +703,13 @@ void Editor::FormatValue(const ParamDef& p, uint8_t raw, char* out) {
   if (negative && pos) out[pos - 1] = '-';
 }
 
-// Splash: "SHRUTHI X v1.5". A block wipe crosses the screen and returns,
+// Splash: "SHRUTHI X v1.6". A block wipe crosses the screen and returns,
 // revealing the name; then the tall X flashes.
 /* static */
 void Editor::RefreshSplash() {
   char line[2][17];
   memcpy_P(line[0], PSTR("  SHRUTHI       "), 17);
-  memcpy_P(line[1], PSTR("    v1.5        "), 17);
+  memcpy_P(line[1], PSTR("    v1.6        "), 17);
   uint8_t f = splash_frame_;
   bool show_x = f < 32 || f >= 56 || ((f - 32) & 4);
   if (show_x) {
@@ -829,6 +850,11 @@ void Editor::Refresh() {
   char line[17];
   line[16] = '\0';
   memset(line, ' ', 16);
+  if (page_ == kFxPage) {
+    const prog_char* l = fx_labels[Get(kOfsFxType)];
+    memcpy_P(current_.params[1].label, l, 3);
+    memcpy_P(current_.params[2].label, l + 3, 3);
+  }
   for (uint8_t i = 0; i < 4; ++i) {
     line[i * 4] = i == focus_ ? '>' : ' ';
     memcpy(line + i * 4 + 1, current_.params[i].label, 3);

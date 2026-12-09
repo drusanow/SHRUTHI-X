@@ -1,7 +1,7 @@
 #!/bin/bash
 # External EEPROM (24LC64) test of the SHRUTHI X firmware on simavr:
 #  A  a chip full of foreign data gets formatted at power-on;
-#  B  program change 59 loads user slot U25 from it (TWI reads);
+#  B  program change 68 loads user slot U25 from it (TWI reads);
 #  C  a background save to U28 (started by poking Storage's write job)
 #     lands in the chip (page writes, busy retries).
 # Usage: sim/ext_test.sh [firmware.elf]
@@ -34,8 +34,8 @@ d = bytearray(d); d[0:82] = open('$T/hoover.bin', 'rb').read()
 open('$T/b_in.bin', 'wb').write(d)
 raise SystemExit(0 if ok else 1)
 PY
-echo "B: program change 59 loads U25"
-echo "2000 c0 3b" > $T/b.mid
+echo "B: program change 68 loads U25"
+echo "2000 c0 44" > $T/b.mid
 EXT=$T/b_in.bin DUMP=$PATCH DUMPN=82 ./fw_driver $E $FAB $G $T/b.mid 2.5 2>$T/b.err | tee $T/b.out
 python3 - <<PY || fail=1
 dump = bytes(int(x, 16) for x in open('$T/b.err').read().split('DUMP')[1].split('\n')[0].split())

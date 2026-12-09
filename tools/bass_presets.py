@@ -9,8 +9,8 @@ The firmware shows the category in capitals above the name.
 
 Enumerations (see firmware/bass/patch.h, engine.cc):
   shapes  0 off 1 saw 2 sqr 3 tri 4 csaw 5 mrph 6 ssaw 7 ssqr 8 sfld 9 3saw
-          10 fm 11 czrs 12 vosm 13 wanl 14 whrm 15 wvoc 16 wmtl 17 wfld 18 wdig
-          19 wsyn 20 wres 21 wstr 22 wgls
+          10 fm 11 czrs 12 vosm 13 wanl 14 whrm 15 wvoc 16 wmtl 17 wfld 18 wsyn
+          19 wres 20 wstr   (1.6: digital and glass removed)
   sources 0 lfo1 1 lfo2 2 envf 3 enva 4 velo 5 note 6 whl 7 aft 8 bend 9 rand
           10 nois 11 ofs
   dests   0 off 1 pit 2 pt1 3 pt2 4 pt3 5 prm 6 pr1 7 pr2 8 pr3 9 lv1 10 lv2
@@ -20,6 +20,12 @@ Enumerations (see firmware/bass/patch.h, engine.cc):
   op      0 sum 1 ring 2 xor 3 hard sync 4 soft sync 5 ring + hard sync
   sync3   0 off 1 hard 2 soft
   dirt    0 cubic 1 hard 2 tube 3 rectify 4 sine 5 fuzz
+  fx      0 reverb (rvb = mix, rvbDecay = decay, rvbDamp = damping)
+          1 chorus (rvbDecay = rate, rvbDamp = depth)
+          2 flanger (rvbDecay = rate, rvbDamp = feedback)
+          3 echo (rvbDecay = time, rvbDamp = feedback); rvb = mix for all
+  mode    0 lp 1 bp 2 lpOD 3 bpOD 4 lpFM 5 bpFM 6 lpOF 7 bpOF (Polivoks board:
+          overdrive and FM feedback switches)
 """
 import json, os, sys
 
@@ -33,7 +39,7 @@ INIT = dict(
     glide=0, legato=1, lfo=[[60, 0], [30, 1]], rvb=0, rvbDecay=80, rvbDamp=90,
     mod=[[4, 14, 20], [4, 18, 16], [0, 1, 0], [6, 5, 0], [1, 5, 0], [7, 14, 0],
          [2, 0, 0], [11, 0, 0]],
-    name='init', op=0, sync3=0, dirt=0, gain=64, dec=0, bits=0)
+    name='init', op=0, sync3=0, dirt=0, gain=64, dec=0, bits=0, fx=0)
 
 OFF = [0, 0, 0, 0, 0]
 
@@ -79,13 +85,21 @@ PRESETS = [
         osc=[[2, 30, 0, 0, 100], OFF, OFF], sub=90, subShape=3, cutoff=60,
         res=15, fenv=25, flt=[0, 40, 20, 20], amp=[0, 45, 100, 12], dirt=1,
         bits=4, dec=3, mod=[[4, 14, 20], [4, 18, 16], [6, 14, 30]])),
+    ('B-Drive', 'Polivoks overdrive: saw + sub growling through the low-pass', dict(
+        osc=[[1, 0, 0, 0, 100], [2, 50, 0, 7, 60], OFF], sub=90, mode=2,
+        cutoff=38, res=55, fenv=35, flt=[0, 45, 15, 25], amp=[0, 50, 100, 15],
+        gain=96, mod=[[4, 14, 20], [4, 18, 16], [6, 14, 35]])),
+    ('B-Liquid', 'triangle + soft saw, slow chorus, round and wide', dict(
+        osc=[[3, 0, 0, 0, 125], [1, 0, 0, 5, 65], OFF], sub=85, cutoff=55,
+        res=20, fenv=20, flt=[0, 50, 30, 25], amp=[0, 55, 105, 20], rvb=110,
+        rvbDecay=30, rvbDamp=90, fx=1, mod=[[4, 14, 20], [4, 18, 16], [6, 14, 30]])),
     # ---- Lead ----
     ('L-Metal', 'envelope scans the metal table', dict(
         osc=[[16, 20, 12, 0, 110], [16, 20, 0, 6, 60], OFF], sub=30, cutoff=75,
         res=25, fenv=30, flt=[0, 40, 0, 40], amp=[0, 45, 0, 50], rvb=65,
         rvbDecay=108, rvbDamp=75, mod=[[2, 6, 40], [4, 14, 40], [4, 18, 20]])),
-    ('L-PPG', 'digital + analog tables, S&H scan', dict(
-        osc=[[18, 44, 12, 0, 100], [13, 70, 0, 5, 70], OFF], sub=0, cutoff=90,
+    ('L-PPG', 'harmonic + analog tables, S&H scan', dict(
+        osc=[[14, 44, 12, 0, 100], [13, 70, 0, 5, 70], OFF], sub=0, cutoff=90,
         res=18, fenv=20, flt=[0, 50, 40, 40], amp=[0, 70, 60, 55],
         lfo=[[70, 5], [30, 1]], rvb=50, rvbDecay=100, rvbDamp=80,
         mod=[[0, 6, 12], [2, 7, 30], [4, 18, 16]])),
@@ -112,14 +126,33 @@ PRESETS = [
         res=15, fenv=10, amp=[0, 60, 110, 25], glide=20, legato=1,
         lfo=[[40, 0], [72, 1]], mod=[[0, 6, 30], [0, 7, -30], [1, 1, 1], [4, 18, 16]])),
     ('L-Reso', 'resonant-sweep table opened by the envelope', dict(
-        osc=[[20, 15, 0, 0, 100], [20, 15, 0, 7, 80], OFF], sub=0, cutoff=100,
+        osc=[[19, 15, 0, 0, 100], [19, 15, 0, 7, 80], OFF], sub=0, cutoff=100,
         res=10, fenv=10, flt=[0, 55, 30, 40], amp=[0, 60, 110, 30], glide=20,
         legato=1, lfo=[[70, 1], [30, 1]],
         mod=[[2, 5, 50], [6, 5, 30], [0, 1, 1], [4, 18, 16]])),
     ('L-SyncWave', 'sync-sweep table: aftertouch and LFO tear it open', dict(
-        osc=[[19, 30, 0, 0, 105], [1, 0, -12, 4, 60], OFF], sub=0, cutoff=95,
+        osc=[[18, 30, 0, 0, 105], [1, 0, -12, 4, 60], OFF], sub=0, cutoff=95,
         res=20, fenv=10, amp=[0, 60, 110, 30], drive=30, lfo=[[35, 0], [70, 1]],
         mod=[[7, 6, 50], [0, 6, 20], [1, 1, 1], [4, 18, 16]])),
+    ('L-Howl', 'Polivoks FM feedback in band-pass: vocal, snarling', dict(
+        osc=[[1, 0, 0, 0, 120], [2, 30, 12, 6, 85], OFF], sub=0, mode=5,
+        cutoff=62, res=70, fenv=25, flt=[0, 50, 30, 35], amp=[0, 60, 110, 30],
+        gain=90, glide=25, legato=1, lfo=[[70, 1], [30, 1]],
+        mod=[[7, 14, 30], [6, 15, 40], [0, 1, 1], [4, 18, 16]])),
+    ('L-Jet', 'super saw through a feedback flanger sweep', dict(
+        osc=[[9, 80, 0, 0, 105], [2, 40, -12, 3, 50], OFF], sub=0, cutoff=90,
+        res=25, fenv=15, amp=[0, 60, 110, 35], rvb=127, rvbDecay=22,
+        rvbDamp=105, fx=2, lfo=[[70, 1], [30, 1]],
+        mod=[[0, 1, 1], [4, 18, 16], [6, 14, 30]])),
+    ('L-Dub', 'square lead into a long dark echo, wheel brings up the echo', dict(
+        osc=[[2, 40, 0, 0, 100], [2, 40, 12, 6, 40], OFF], sub=0, cutoff=70,
+        res=30, fenv=25, flt=[0, 50, 20, 30], amp=[0, 50, 90, 25], rvb=80,
+        rvbDecay=94, rvbDamp=85, fx=3, glide=15, legato=1, lfo=[[72, 1], [30, 1]],
+        mod=[[0, 1, 1], [4, 18, 16], [4, 14, 20], [6, 21, 40]])),
+    ('L-Siren', 'dub siren: square wobbles in pitch, echo trails', dict(
+        osc=[[2, 64, 12, 0, 95], OFF, OFF], sub=0, cutoff=85, res=35,
+        fenv=10, amp=[0, 60, 120, 40], rvb=80, rvbDecay=60, rvbDamp=80, fx=3,
+        lfo=[[62, 0], [8, 0]], mod=[[0, 1, 40], [1, 1, 20], [6, 6, 50], [4, 18, 12]])),
     # ---- Pad ----
     ('P-VoxPad', 'formant scan, big dark reverb', dict(
         osc=[[15, 10, 12, -4, 90], [15, 30, 12, 5, 80], [14, 60, 0, 0, 50]],
@@ -144,8 +177,8 @@ PRESETS = [
         osc=[[13, 50, 0, 0, 90], [1, 0, -12, 4, 70], OFF], sub=40, mode=1,
         cutoff=45, res=60, fenv=0, amp=[80, 60, 120, 90], lfo=[[10, 0], [6, 1]],
         rvb=100, rvbDecay=125, rvbDamp=90, mod=[[0, 14, 20], [1, 5, 30], [4, 18, 8]])),
-    ('P-Evolve', 'digital tables scanned by S&H and slow LFO', dict(
-        osc=[[18, 30, 0, 0, 85], [14, 60, 12, 5, 70], OFF], sub=0, cutoff=70,
+    ('P-Evolve', 'vocal and harmonic tables scanned by S&H and slow LFO', dict(
+        osc=[[15, 30, 0, 0, 85], [14, 60, 12, 5, 70], OFF], sub=0, cutoff=70,
         res=20, fenv=10, amp=[65, 60, 115, 80], lfo=[[30, 5], [8, 0]], rvb=80,
         rvbDecay=115, rvbDamp=70, mod=[[0, 6, 50], [1, 7, 40], [4, 18, 8]])),
     ('P-Sweep', 'slow resonant filter envelope over saws', dict(
@@ -153,15 +186,25 @@ PRESETS = [
         cutoff=25, res=70, fenv=50, flt=[90, 100, 40, 90], amp=[50, 60, 115, 80],
         rvb=60, rvbDecay=112, rvbDamp=60, mod=[[4, 18, 8], [0, 15, 10]])),
     ('P-Strings', 'string-ensemble table, three detuned voices', dict(
-        osc=[[21, 60, 0, -7, 90], [21, 70, 0, 8, 85], [21, 30, -12, 0, 45]],
+        osc=[[20, 60, 0, -7, 90], [20, 70, 0, 8, 85], [20, 30, -12, 0, 45]],
         sub=0, cutoff=80, res=10, fenv=0, amp=[70, 60, 120, 85],
         lfo=[[14, 1], [24, 0]], rvb=85, rvbDecay=118, rvbDamp=55,
         mod=[[0, 5, 25], [1, 1, 1], [4, 18, 8]])),
-    ('P-Crystal', 'glass table drifting over a triangle, huge tail', dict(
-        osc=[[22, 30, 12, 0, 90], [3, 0, 0, 0, 60], [22, 60, 19, 5, 35]],
+    ('P-Crystal', 'metal table drifting over a triangle, huge tail', dict(
+        osc=[[16, 30, 12, 0, 90], [3, 0, 0, 0, 60], [16, 60, 19, 5, 35]],
         sub=0, cutoff=95, res=10, fenv=0, amp=[50, 70, 110, 95],
         lfo=[[10, 1], [6, 0]], rvb=95, rvbDecay=122, rvbDamp=40,
         mod=[[0, 6, 40], [1, 8, 30], [4, 18, 8]])),
+    ('P-Ensemble', 'detuned saws and strings table in a deep chorus', dict(
+        osc=[[1, 0, 0, -5, 105], [20, 60, 0, 6, 100], [1, 0, 12, 0, 45]], sub=0,
+        cutoff=78, res=12, fenv=5, amp=[60, 60, 120, 80], rvb=127,
+        rvbDecay=40, rvbDamp=115, fx=1, lfo=[[16, 1], [22, 0]],
+        mod=[[0, 14, 10], [1, 1, 1], [4, 18, 8]])),
+    ('P-Flange', 'vocal-table pad with a slow, deep flanger', dict(
+        osc=[[15, 40, 0, -4, 115], [1, 0, 12, 5, 75], OFF], sub=0, noise=12,
+        cutoff=80, res=15, fenv=0, amp=[70, 60, 118, 85], rvb=120,
+        rvbDecay=8, rvbDamp=110, fx=2, lfo=[[14, 0], [30, 1]],
+        mod=[[0, 5, 30], [1, 1, 1], [4, 18, 8]])),
     # ---- Drums / percussion ----
     ('D-Kick', 'triangle with a fast pitch drop, tube grit', dict(
         osc=[[3, 0, 0, 0, 120], OFF, OFF], sub=0, cutoff=50, res=0, fenv=20,
@@ -184,6 +227,11 @@ PRESETS = [
         osc=[[10, 60, 0, 0, 100], [2, 20, 12, 0, 60], OFF], op=2, sub=0,
         cutoff=100, res=40, fenv=10, amp=[0, 35, 0, 25], pitchEnv=63,
         pitchDecay=25, legato=0, mod=[[2, 6, 40], [4, 18, 30]])),
+    ('D-DubStab', 'saw + fifth stab, resonant pluck, echo tail', dict(
+        osc=[[1, 0, 0, 0, 110], [1, 0, 7, 4, 95], [1, 0, 12, 0, 60]], sub=0,
+        cutoff=55, res=45, fenv=40, flt=[0, 40, 0, 25], amp=[0, 55, 0, 35],
+        legato=0, rvb=100, rvbDecay=80, rvbDamp=100, fx=3,
+        mod=[[4, 14, 25], [4, 18, 24]])),
     # ---- External audio (the Shruthi's audio input, mixed into the Polivoks
     # board in analog: it reaches the filter and VCA, not the digital reverb)
     ('X-AudioIn', 'audio input through the Polivoks: VCA open, LFO sweeps the filter', dict(
@@ -213,7 +261,7 @@ def patch_bytes(name, o):
     label = name[2:] if name[1:2] == '-' else name
     assert len(label) <= 8, label
     b += [ord(c) for c in (label + ' ' * 8)[:8]]
-    b += [p['op'], p['sync3'], p['dirt'], p['gain'], p['dec'], p['bits']]
+    b += [p['op'], p['sync3'], p['dirt'], p['gain'], p['dec'], p['bits'] | (p['fx'] << 4)]
     assert len(b) == 82, (name, len(b))
     return b
 

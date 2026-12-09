@@ -61,9 +61,17 @@ enum DirtShape {
   DIRT_LAST
 };
 
+// Polivoks filter board modes. Bit 0: band-pass, bit 1: overdrive,
+// bit 2: FM feedback (the board's two extra switches, as on YAM).
 enum FilterMode {
   FILTER_LP,
   FILTER_BP,
+  FILTER_LP_OD,
+  FILTER_BP_OD,
+  FILTER_LP_FM,
+  FILTER_BP_FM,
+  FILTER_LP_ODFM,
+  FILTER_BP_ODFM,
   FILTER_LAST
 };
 
@@ -145,7 +153,7 @@ struct Patch {
   uint8_t resonance;          // 21  0..127
   int8_t filter_env;          // 22  -63..63 (fixed route: filter env -> cutoff)
   uint8_t keytrack;           // 23  0..127 (64 = 50%, 127 = 100%)
-  uint8_t filter_mode;        // 24  FilterMode (Polivoks LP/BP)
+  uint8_t filter_mode;        // 24  FilterMode (Polivoks LP/BP, overdrive, FM)
 
   uint8_t amp_attack;         // 25  amp envelope, 0..127
   uint8_t amp_decay;          // 26

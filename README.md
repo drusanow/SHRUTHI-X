@@ -2,11 +2,11 @@
 
 **Alternative firmware for the Mutable Instruments Shruthi-1 that turns it into a three-oscillator wavetable bass and lead synth with a Polivoks filter.**
 
-SHRUTHI X is a complete rewrite of the Shruthi's sound engine, built on the Shruthi/YAM code base. The digital side is new: three oscillators with ten band-limited wavetables, oscillator sync and ring modulation, a drive and wavefolding stage, a bit crusher, a modulation matrix and a dense reverb modelled on Mutable Instruments' later modules. The analog side stays the same: everything runs through the Shruthi's Polivoks filter board and VCA.
+SHRUTHI X is a complete rewrite of the Shruthi's sound engine, built on the Shruthi/YAM code base. The digital side is new: three oscillators with eight band-limited wavetables, oscillator sync and ring modulation, a drive and wavefolding stage, a bit crusher, a modulation matrix, and a dense reverb modelled on Mutable Instruments' later modules or a chorus, flanger or echo. The analog side stays the same: everything runs through the Shruthi's Polivoks filter board and VCA, now with the board's overdrive and FM feedback switches in use.
 
 The result is a mono hybrid synth, roughly a pocket Waldorf Microwave crossed with an Arturia MicroFreak, with the Polivoks filter's aggressive character.
 
-Current version: **1.5**
+Current version: **1.6**
 
 ---
 
@@ -15,8 +15,8 @@ Current version: **1.5**
 ### Oscillators
 - **3 oscillators**, each with level, range (±24 semitones), detune and a shape parameter.
 - **12 classic shapes** (plus off): saw, square/PWM, triangle, CS-80 saw, morph, sync saw, sync square, sine fold, triple saw, FM, CZ resonant and VOSIM.
-- **10 wavetables**, 16 frames each, band-limited (three mip levels) and crossfaded smoothly as you scan:
-  analog, harmonic, vocal, metal, fold, digital, **sync sweep**, **resonant sweep**, **strings** and **glass**.
+- **8 wavetables**, 16 frames each, band-limited (three mip levels) and crossfaded smoothly as you scan:
+  analog, harmonic, vocal, metal, fold, **sync sweep**, **resonant sweep** and **strings**.
 - **Sub-oscillator** (square, triangle or pulse, one or two octaves down) and **noise**.
 
 ### Oscillator combining
@@ -29,6 +29,7 @@ Current version: **1.5**
 
 ### Filter and amp
 - The Shruthi's analog **Polivoks** filter: low-pass or band-pass, cutoff, resonance, envelope amount and keyboard tracking.
+- The Polivoks board's two extra switches, unused by earlier SHRUTHI X versions: **overdrive** (the board clips its own input: fat, growling) and **FM feedback** (the filter output sweeps its own cutoff: snarling, vocal, chaotic with resonance). The filter mode offers all eight combinations: `lp bp lpOD bpOD lpFM bpFM lpOF bpOF`.
 - A digital **filter gain and drive** stage in front of the filter, for anything from clean to screaming.
 - Analog VCA with its own ADSR envelope.
 
@@ -37,22 +38,28 @@ Current version: **1.5**
 - **2 LFOs**: triangle, sine, square, saw down, saw up and sample & hold.
 - **8-slot modulation matrix** in the style of the original Shruthi.
   - Sources: LFO 1 and 2, both envelopes, velocity, note, mod wheel, aftertouch, pitch bend, random, noise and a fixed offset.
-  - Destinations: pitch, each oscillator's pitch, shape and level, sub, noise, cutoff, resonance, drive, fold, VCA, LFO rates, reverb and **aud** (how far the VCA opens for the audio input).
+  - Destinations: pitch, each oscillator's pitch, shape and level, sub, noise, cutoff, resonance, drive, fold, VCA, LFO rates, effect level and **aud** (how far the VCA opens for the audio input).
 
-### Reverb
-- A dense hall reverb, modelled on the one in Mutable Instruments' Clouds, Rings and Elements, with mix, decay and damping controls.
+### Effects
+One effect per patch, chosen on the **FX** page (they share the same 2 KB of memory). The two middle knobs change meaning with the type:
+- **Reverb** (`rvb`): a dense hall, modelled on the one in Mutable Instruments' Clouds, Rings and Elements. Decay and damping.
+- **Chorus** (`cho`): a 5–18 ms delay swept by a triangle LFO, rate and depth. Full mix is an even dry/wet blend.
+- **Flanger** (`flg`): 0.1–5 ms sweep, rate and feedback.
+- **Echo** (`ech`): 16–500 ms, time and feedback; each repeat is a little darker, and changing the time while it plays bends the repeats in pitch, like tape.
+
+The output is mono, so the chorus thickens rather than widens.
 
 ### Audio input
 - The Shruthi-1's audio input is mixed into the Polivoks filter board in analog, so an external source goes through the **Polivoks filter and the VCA**, and can be swept by everything that moves the cutoff (LFOs, envelopes, the mod wheel, MIDI CC).
 - Route any modulation source to **aud** to choose how far the VCA opens for the input: `ofs` (constant) → `aud` holds it open with no note playing, an LFO gives tremolo, the amp envelope gates it with your notes. The oscillators then still follow the amp envelope (applied digitally).
-- The input joins after the processor, so it **cannot pass through the digital reverb, drive, fold or bit crusher**; those only process the oscillators. Without an `aud` slot the input is heard while a note plays, or all the time in patches that use the reverb (their VCA stays open for the reverb tails).
+- The input joins after the processor, so it **cannot pass through the digital effects, drive, fold or bit crusher**; those only process the oscillators. Without an `aud` slot the input is heard while a note plays, or all the time in patches that use an effect (their VCA stays open for the tails).
 - The **AudioIn** preset (category EXT) is set up for this: all oscillators off, the VCA held open, a resonant low-pass swept by LFO 1 (whose rate drifts with LFO 2), the mod wheel opening the filter and aftertouch adding resonance.
 
 ### MIDI CC
 - Every parameter on the sound pages can be set by MIDI CC, using **YAM's controller numbers** wherever YAM has the same parameter, so a YAM controller template mostly carries over. Values are scaled over the parameter's range, like turning its knob. See the table under [MIDI implementation](#midi-implementation).
 
 ### Presets and storage
-- **35 factory presets** in five categories: 10 BASS, 9 LEAD, 9 PAD, 5 PERC and 1 EXT (audio input), plus Init.
+- **44 factory presets** in five categories: 12 BASS, 13 LEAD, 11 PAD, 6 PERC and 1 EXT (audio input), plus Init.
 - **80 user slots**:
   - U01–U24 are stored in the processor's EEPROM.
   - U25–U80 are stored in the Shruthi-1's external 24LC64 EEPROM, the same chip YAM uses.
@@ -71,7 +78,7 @@ Current version: **1.5**
 
 ## Requirements
 
-- A **Mutable Instruments Shruthi-1** (digital board with ATmega644p) with the **Polivoks filter board**. Other filter boards will run the firmware, but the filter controls are mapped for the Polivoks (cutoff, resonance, LP/BP).
+- A **Mutable Instruments Shruthi-1** (digital board with ATmega644p) with the **Polivoks filter board**. Other filter boards will run the firmware, but the filter controls are mapped for the Polivoks (cutoff, resonance, LP/BP, overdrive, FM).
 - The external **24LC64 EEPROM** for user slots U25–U80. Without it, those slots show "(n/a)" and everything else works.
 - A MIDI interface and a SysEx utility to install it, for example SysEx Librarian (Mac) or MIDI-OX (Windows).
 
@@ -79,7 +86,7 @@ Current version: **1.5**
 
 ## Installing
 
-1. Download `releases/shruthi_x_v1.5.syx`.
+1. Download `releases/shruthi_x_v1.6.syx`.
 2. Set your SysEx utility to wait **250 ms between messages**.
    - SysEx Librarian: Preferences → Transmit.
    - MIDI-OX: SysEx → Configure → "Delay after F7".
@@ -87,7 +94,7 @@ Current version: **1.5**
 4. Send the `.syx` file to the Shruthi's MIDI IN. It takes a minute or two, and the Shruthi restarts when the transfer finishes.
 5. If the transfer stops partway, nothing is broken (the bootloader is never overwritten). Start again from step 3 with a longer delay, around 400–500 ms.
 
-If you have an AVR programmer, you can flash `releases/shruthi_x_v1.5.hex` over the ISP header instead.
+If you have an AVR programmer, you can flash `releases/shruthi_x_v1.6.hex` over the ISP header instead.
 
 > **Note:** the first time SHRUTHI X starts, it formats both the processor's EEPROM and the external EEPROM for its own layout. **This erases YAM patches, sequences and settings.** Back them up with a SysEx dump from YAM first if you want to keep them.
 
@@ -103,9 +110,9 @@ Six buttons, six page groups. Pressing a button again steps to the next page in 
 |---|---|---|
 | 1 osc | 1 / 2 / both | **OSC1, OSC2, OSC3**: shape, shape parameter, range, detune |
 | 2 mix | 3 | **MIX**: levels of osc 1, 2, 3 and sub · **OPS**: osc 2 operator, osc 3 sync, noise, sub shape · **DIRT**: drive, fold, curve, bits |
-| 3 filter | 4 / 5 | **FILT**: cutoff, resonance, envelope amount, key tracking · **PVK**: LP/BP, filter gain, drive, decimation |
+| 3 filter | 4 / 5 | **FILT**: cutoff, resonance, envelope amount, key tracking · **PVK**: filter mode (LP/BP, overdrive, FM), filter gain, drive, decimation |
 | 4 env | 6 | **AMP**: ADSR · **FENV**: ADSR · **PTCH**: pitch envelope, pitch decay, glide, legato |
-| 5 mod | mode | **LFO**: rate and shape ×2 · **MOD**: source, destination, amount, slot · **VERB**: mix, decay, damping, drive |
+| 5 mod | mode | **LFO**: rate and shape ×2 · **MOD**: source, destination, amount, slot · **FX**: mix, two effect parameters (labels follow the type), type |
 | 6 load/save | write | **LOAD** · **SAVE** · **MIDI** · **SET** |
 
 **LOAD:** turn any pot or the encoder to browse factory presets, shown with their category (BASS, LEAD, PAD, PERC) above the name, then the user slots (USER, U01–U80). Click to load.
@@ -129,7 +136,7 @@ Six buttons, six page groups. Pressing a button again steps to the next page in 
 
 ### MIDI implementation
 - Notes (mono, last-note priority) with velocity, pitch bend, mod wheel (CC1) and channel aftertouch, which are all also modulation sources.
-- **Program Change**: 0–34 select factory presets, 35–114 select user slots U01–U80.
+- **Program Change**: 0–43 select factory presets, 44–123 select user slots U01–U80.
 - **Control Change** (receive), on the MIDI page's channel:
 
 | Section | Controllers |
@@ -139,11 +146,11 @@ Six buttons, six page groups. Pressing a button again steps to the next page in 
 | Osc 3 | 16 shape · 17 shape parameter · 18 range · 19 detune |
 | Mix | 41 / 42 / 43 osc 1 / 2 / 3 level · 30 sub level · 31 noise · 23 sub shape |
 | Operators, dirt | 28 osc 2 operator · 44 osc 3 sync · 45 drive · 46 fold · 47 curve · 48 bits |
-| Filter | 14 or 74 cutoff · 15 or 71 resonance · 102 envelope amount · 103 key tracking · 85 LP/BP · 49 filter gain · 50 decimation |
+| Filter | 14 or 74 cutoff · 15 or 71 resonance · 102 envelope amount · 103 key tracking · 85 filter mode · 49 filter gain · 50 decimation |
 | Envelopes | 104–107 filter attack, decay, sustain, release · 108–111 amp ADSR (also 73 attack, 72 release) |
 | Pitch | 51 pitch envelope · 52 pitch decay · 84 or 5 glide · 68 legato |
 | LFOs | 113 LFO 1 rate · 112 LFO 1 shape · 117 LFO 2 rate · 116 LFO 2 shape |
-| Reverb | 91 mix · 92 decay · 93 damping |
+| Effect | 91 mix · 92 decay / rate / time · 93 damping / depth / feedback · 94 type |
 | Performance | 1 mod wheel |
 
   YAM's numbers are used for osc 1 and 2, sub, noise, cutoff, resonance, filter envelope, both envelopes, the LFOs, glide, legato and filter mode; the others use free controllers. The modulation matrix is not on CCs (use NRPN).
@@ -155,18 +162,21 @@ Six buttons, six page groups. Pressing a button again steps to the next page in 
 
 | # | BASS | # | LEAD | # | PAD | # | PERC |
 |---|---|---|---|---|---|---|---|
-| 0 | Sub | 10 | Metal | 19 | VoxPad | 28 | Kick |
-| 1 | Reese | 11 | PPG | 20 | Glass | 29 | Snare |
-| 2 | Acid | 12 | SyncLead | 21 | Warm | 30 | Hat |
-| 3 | Punch | 13 | Bell | 22 | Choir | 31 | Tom |
-| 4 | Growl | 14 | Scream | 23 | Dark | 32 | Zap |
-| 5 | Hall | 15 | Hoover | 24 | Evolve | | |
-| 6 | Sync | 16 | Square | 25 | Sweep | | |
-| 7 | Ring | 17 | Reso | 26 | Strings | | |
-| 8 | Tube | 18 | SyncWave | 27 | Crystal | | |
-| 9 | Crush | | | | | | |
+| 0 | Sub | 12 | Metal | 25 | VoxPad | 36 | Kick |
+| 1 | Reese | 13 | PPG | 26 | Glass | 37 | Snare |
+| 2 | Acid | 14 | SyncLead | 27 | Warm | 38 | Hat |
+| 3 | Punch | 15 | Bell | 28 | Choir | 39 | Tom |
+| 4 | Growl | 16 | Scream | 29 | Dark | 40 | Zap |
+| 5 | Hall | 17 | Hoover | 30 | Evolve | 41 | DubStab |
+| 6 | Sync | 18 | Square | 31 | Sweep |  |  |
+| 7 | Ring | 19 | Reso | 32 | Strings |  |  |
+| 8 | Tube | 20 | SyncWave | 33 | Crystal |  |  |
+| 9 | Crush | 21 | Howl | 34 | Ensemble |  |  |
+| 10 | Drive | 22 | Jet | 35 | Flange |  |  |
+| 11 | Liquid | 23 | Dub |  |  |  |  |
+|  |  | 24 | Siren |  |  |  |  |
 
-Program 33 is **AudioIn** (EXT, for the audio input) and program 34 is Init.
+Program 42 is **AudioIn** (EXT, for the audio input) and program 43 is Init.
 
 ---
 
@@ -194,6 +204,7 @@ The engine is checked on a simulated ATmega644p (simavr) and against a host buil
 |---|---|
 | `make bass-bitexact` | The host/WebAssembly build produces bit-identical audio to the AVR firmware |
 | `make bass-twins` | Every hand-written assembly routine matches its C twin |
+| `cd web && node fxtest.mjs` (and `savetest`, `rttest`, `aintest`) | The emulator page: effects, filter modes, saving, real-time audio, audio input |
 | `make -C host ui_test && host/ui_test` | Pages, LEDs, LOAD/SAVE, EEPROM layout, MIDI channel, settings and the page-name font |
 | `sim/ext_test.sh` | The external EEPROM over I2C: formatting, loading and background saves, with a 24LC64 model |
 | `cd sim && bash prof.sh ../dist/shruthi1_bass.elf scenarios/x/p26_hi.txt` | CPU cycles per audio block against the 20,480-cycle budget |
@@ -217,6 +228,7 @@ The repository also contains the earlier **YAM 0.05 + Braids** firmware this pro
 
 ## Version history
 
+- **1.6**: chorus, flanger and echo (FX page, CC 94), the Polivoks board's overdrive and FM feedback modes, nine new presets. The digital and glass wavetables were removed to make room, so the sync, resonant and strings tables moved up two places: a saved user patch that used any of those five tables needs its shape re-selected on the OSC page (factory presets are already updated). Program numbers of the user slots moved to 44–123.
 - **1.5**: MIDI CC control of every sound parameter (YAM numbering), audio input routing (`aud` modulation destination), the AudioIn preset, and an emulated audio input on the emulator page.
 - **1.4**: tall solid pixel font for page names, faster start-up.
 - **1.3**: 80 user slots using the external EEPROM.
@@ -227,7 +239,8 @@ The repository also contains the earlier **YAM 0.05 + Braids** firmware this pro
 
 ### Known limitations
 - Two deliberately extreme test patches (three synced oscillators high up the keyboard with reverb, and three fully modulated wavetables at the top of the range) can overload the processor and crackle. All factory presets run within budget. See `docs/bass-synth-spec.md`.
-- Flash is nearly full (about 64.4 of 64.5 KB), so new features need space made for them first.
+- Flash: about 58.7 of 64.5 KB used.
+- One effect at a time per patch (they share the reverb's memory).
 - The audio input reaches only the analog filter and VCA, not the digital effects (see [Audio input](#audio-input)).
 - MIDI CC is received only; turning a knob does not send CCs out.
 

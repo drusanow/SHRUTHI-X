@@ -33,8 +33,8 @@ check((await leds()) === 0x80, 'LOAD: write LED');
 console.log(JSON.stringify(await lcd()));
 check((await lcd()).startsWith('BASS') && (await lcd()).includes('>Sub '), 'LOAD shows BASS / Sub');
 await page.locator('.panel').screenshot({ path: 'save_panel_load.png' });
-// Load Hoover (preset 16), save it as "Hoover2" in U01.
-await page.click('#enc-r'); for (let i = 0; i < 14; i++) await page.click('#enc-r');
+// Load Hoover (preset 18), save it as "Hoover2" in U01.
+await page.click('#enc-r'); for (let i = 0; i < 16; i++) await page.click('#enc-r');
 await page.waitForTimeout(200);
 console.log(JSON.stringify(await lcd()));
 check((await lcd()).includes('LEAD') && (await lcd()).includes('>Hoover'), 'LEAD Hoover');
@@ -76,7 +76,7 @@ console.log(JSON.stringify(await lcd()));
 check((await lcd()).includes('  5 '), 'channel survives a reload');
 await page.click('.presets button:has(b:text-is("Hoover2"))'); await page.waitForTimeout(300);
 await press('osc');
-check((await lcd()).includes('3saw'), 'program change 35 loads the user Hoover2 (3saw)');
+check((await lcd()).includes('3saw'), 'program change 44 loads the user Hoover2 (3saw)');
 await page.locator('.side .card').first().screenshot({ path: 'save_presets.png' });
 check(errors.length === 0, 'no page errors ' + errors.join(' | '));
 console.log(fails ? fails + ' FAILED' : 'all passed');
